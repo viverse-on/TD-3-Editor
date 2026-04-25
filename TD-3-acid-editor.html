@@ -1,0 +1,3498 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ACID-303 · TD-3 Pattern Editor</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Orbitron:wght@400;700;900&display=swap');
+
+  :root {
+    --acid: #b4ff00;
+    --acid2: #00ffb3;
+    --red: #ff3a00;
+    --orange: #ff7300;
+    --bg: #0a0a0a;
+    --bg2: #111111;
+    --bg3: #1a1a1a;
+    --panel: #141414;
+    --border: #2a2a2a;
+    --text: #cccccc;
+    --dim: #555;
+    --glow: 0 0 8px #b4ff0088, 0 0 20px #b4ff0033;
+    --glow-red: 0 0 8px #ff3a0088, 0 0 20px #ff3a0033;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: 'Share Tech Mono', monospace;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Scanline overlay */
+  body::before {
+    content: '';
+    position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+    background: repeating-linear-gradient(
+      0deg, transparent, transparent 2px,
+      rgba(0,0,0,0.08) 2px, rgba(0,0,0,0.08) 4px
+    );
+    pointer-events: none;
+    z-index: 9999;
+  }
+
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 24px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg2);
+  }
+
+  .logo {
+    font-family: 'Orbitron', sans-serif;
+    font-weight: 900;
+    font-size: 22px;
+    letter-spacing: 4px;
+    color: var(--acid);
+    text-shadow: var(--glow);
+  }
+  .logo span { color: var(--red); text-shadow: var(--glow-red); }
+
+  .midi-status {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 11px;
+    color: var(--dim);
+  }
+
+  .midi-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--dim);
+    transition: all 0.3s;
+  }
+  .midi-dot.connected { background: var(--acid); box-shadow: var(--glow); }
+  .midi-dot.active { background: #fff; box-shadow: 0 0 12px #fff; }
+
+  .midi-select {
+    background: var(--bg3);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 11px;
+    padding: 4px 8px;
+    cursor: pointer;
+  }
+
+  .main {
+    display: grid;
+    grid-template-columns: 200px 1fr;
+    gap: 0;
+    height: calc(100vh - 55px);
+  }
+
+  /* SIDEBAR */
+  .sidebar {
+    background: var(--bg2);
+    border-right: 1px solid var(--border);
+    overflow-y: auto;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .sidebar-section-label {
+    font-size: 9px;
+    letter-spacing: 3px;
+    color: var(--dim);
+    text-transform: uppercase;
+    padding: 4px 0 6px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 4px;
+  }
+
+  .bank-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 3px;
+  }
+
+  .bank-btn {
+    background: var(--bg3);
+    border: 1px solid var(--border);
+    color: var(--dim);
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 10px;
+    padding: 6px 2px;
+    cursor: pointer;
+    text-align: center;
+    transition: all 0.15s;
+    position: relative;
+  }
+  .bank-btn:hover { border-color: var(--acid); color: var(--acid); }
+  .bank-btn.active {
+    background: var(--acid);
+    color: #000;
+    font-weight: bold;
+    border-color: var(--acid);
+    box-shadow: var(--glow);
+  }
+  .bank-btn.has-data::after {
+    content: '●';
+    position: absolute;
+    top: 1px; right: 3px;
+    font-size: 6px;
+    color: var(--acid2);
+  }
+  .bank-btn.active.has-data::after { color: #000; }
+
+  .btn {
+    background: var(--bg3);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 11px;
+    padding: 8px 12px;
+    cursor: pointer;
+    text-align: center;
+    transition: all 0.15s;
+    width: 100%;
+  }
+  .btn:hover { border-color: var(--acid); color: var(--acid); }
+  .btn.accent {
+    border-color: var(--acid);
+    color: var(--acid);
+  }
+  .btn.accent:hover {
+    background: var(--acid);
+    color: #000;
+    box-shadow: var(--glow);
+  }
+  .btn.danger { border-color: var(--red); color: var(--red); }
+  .btn.danger:hover { background: var(--red); color: #fff; }
+
+  .gen-settings {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .gen-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 10px;
+    color: var(--dim);
+  }
+  .gen-row label { flex: 1; }
+
+  .gen-row select, .gen-row input[type=range] {
+    flex: 1.5;
+    background: var(--bg3);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 10px;
+    padding: 2px 4px;
+    cursor: pointer;
+  }
+
+  input[type=range] {
+    -webkit-appearance: none;
+    height: 4px;
+    background: var(--border);
+    outline: none;
+    padding: 0;
+    border: none !important;
+  }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 12px; height: 12px;
+    background: var(--acid);
+    border-radius: 50%;
+    cursor: pointer;
+    box-shadow: var(--glow);
+  }
+
+  .gen-val {
+    width: 28px;
+    text-align: right;
+    font-size: 10px;
+    color: var(--acid);
+  }
+
+  /* MAIN CONTENT */
+  .content {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .toolbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 16px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+  }
+
+  .pattern-info {
+    font-family: 'Orbitron', sans-serif;
+    font-size: 13px;
+    color: var(--acid);
+    letter-spacing: 2px;
+    margin-right: 8px;
+  }
+
+  .toolbar-group {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-right: 8px;
+  }
+
+  .tool-btn {
+    background: var(--bg3);
+    border: 1px solid var(--border);
+    color: var(--dim);
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 10px;
+    padding: 5px 10px;
+    cursor: pointer;
+    transition: all 0.15s;
+    white-space: nowrap;
+  }
+  .tool-btn:hover { color: var(--text); border-color: var(--dim); }
+  .tool-btn.active { color: var(--acid); border-color: var(--acid); background: rgba(180,255,0,0.06); }
+
+  .length-btn {
+    background: var(--bg3);
+    border: 1px solid var(--border);
+    color: var(--dim);
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 10px;
+    padding: 5px 8px;
+    cursor: pointer;
+    transition: all 0.15s;
+    min-width: 28px;
+    text-align: center;
+  }
+  .length-btn.active { background: var(--red); color: #fff; border-color: var(--red); }
+  .length-btn:hover { border-color: var(--text); color: var(--text); }
+
+  /* PIANO ROLL */
+  .piano-roll-wrap {
+    flex: 1;
+    overflow: auto;
+    position: relative;
+    background: var(--bg);
+  }
+
+  .piano-roll {
+    display: flex;
+    position: relative;
+    min-height: 100%;
+  }
+
+  .piano-keys {
+    position: sticky;
+    left: 0;
+    z-index: 10;
+    background: var(--bg2);
+    border-right: 1px solid var(--border);
+    flex-shrink: 0;
+    width: 52px;
+  }
+
+  .piano-key {
+    height: 20px;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    padding-right: 6px;
+    font-size: 9px;
+    border-bottom: 1px solid rgba(255,255,255,0.04);
+    cursor: pointer;
+    transition: background 0.1s;
+    user-select: none;
+  }
+  .piano-key.white { background: #1c1c1c; color: var(--dim); }
+  .piano-key.black { background: #0d0d0d; color: #333; border-left: 3px solid #333; }
+  .piano-key:hover { background: rgba(180,255,0,0.1) !important; color: var(--acid) !important; }
+  .piano-key.root { color: var(--acid) !important; }
+
+  .grid-area {
+    flex: 1;
+    position: relative;
+    min-width: 600px;
+  }
+
+  .grid-row {
+    height: 20px;
+    display: flex;
+    border-bottom: 1px solid rgba(255,255,255,0.04);
+    position: relative;
+    cursor: pointer;
+  }
+  .grid-row.black-row { background: rgba(0,0,0,0.25); }
+  .grid-row.root-row { border-bottom-color: rgba(180,255,0,0.15); }
+  .grid-row:hover { background: rgba(180,255,0,0.03) !important; }
+
+  .grid-cell {
+    flex: 1;
+    border-right: 1px solid rgba(255,255,255,0.04);
+    position: relative;
+    transition: background 0.1s;
+  }
+  .grid-cell:nth-child(4n+1) { border-right-color: rgba(255,255,255,0.08); }
+  .grid-cell.beat-1 { border-right-color: rgba(255,255,255,0.18); }
+
+  .note-block {
+    position: absolute;
+    top: 2px;
+    height: 16px;
+    background: var(--acid);
+    border-radius: 2px;
+    cursor: pointer;
+    z-index: 5;
+    transition: filter 0.1s;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    padding: 0 4px;
+    font-size: 8px;
+    color: #000;
+    font-weight: bold;
+    user-select: none;
+    box-shadow: 0 0 6px rgba(180,255,0,0.5);
+  }
+  .note-block:hover { filter: brightness(1.3); }
+  .note-block.accent {
+    background: var(--red);
+    box-shadow: 0 0 6px rgba(255,58,0,0.5);
+    color: #fff;
+  }
+  .note-block.slide {
+    border-radius: 2px 8px 8px 2px;
+  }
+  .note-block.accent.slide {
+    border-radius: 2px 8px 8px 2px;
+  }
+
+  /* Step indicator bar */
+  .step-bar {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    margin-left: 52px;
+  }
+
+  .step-num {
+    flex: 1;
+    text-align: center;
+    font-size: 9px;
+    color: var(--dim);
+    padding: 4px 0;
+    border-right: 1px solid rgba(255,255,255,0.05);
+    user-select: none;
+  }
+  .step-num.beat { color: var(--text); font-weight: bold; }
+  .step-num.playing { color: var(--acid); text-shadow: var(--glow); background: rgba(180,255,0,0.08); }
+
+  /* BOTTOM STEP SEQUENCER */
+  .step-seq {
+    background: var(--panel);
+    border-top: 2px solid var(--border);
+    padding: 10px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  .step-row-label {
+    font-size: 9px;
+    letter-spacing: 2px;
+    color: var(--dim);
+    margin-bottom: 2px;
+  }
+
+  .step-buttons {
+    display: flex;
+    gap: 3px;
+    flex-wrap: wrap;
+  }
+
+  .step-cell {
+    width: 32px;
+    height: 32px;
+    background: var(--bg3);
+    border: 1px solid var(--border);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 9px;
+    color: var(--dim);
+    transition: all 0.1s;
+    position: relative;
+    user-select: none;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .step-cell:hover { border-color: var(--dim); color: var(--text); }
+  .step-cell.active {
+    background: rgba(180,255,0,0.12);
+    border-color: var(--acid);
+    color: var(--acid);
+  }
+  .step-cell.accent-on { border-top: 2px solid var(--red); }
+  .step-cell.slide-on::after {
+    content: '~';
+    position: absolute;
+    bottom: 1px; right: 3px;
+    font-size: 8px;
+    color: var(--acid2);
+  }
+  .step-cell.playing-step {
+    background: rgba(255,255,255,0.1);
+    box-shadow: inset 0 0 8px rgba(255,255,255,0.15);
+  }
+
+  /* STATUS BAR */
+  .statusbar {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 6px 16px;
+    background: var(--bg2);
+    border-top: 1px solid var(--border);
+    font-size: 10px;
+    color: var(--dim);
+    flex-shrink: 0;
+  }
+
+  .status-item { display: flex; gap: 6px; align-items: center; }
+  .status-val { color: var(--text); }
+
+  /* MODALS / OVERLAYS */
+  .overlay {
+    position: fixed; inset: 0;
+    background: rgba(0,0,0,0.85);
+    z-index: 1000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    display: none;
+  }
+  .overlay.show { display: flex; }
+
+  .modal {
+    background: var(--bg2);
+    border: 1px solid var(--border);
+    padding: 24px;
+    min-width: 340px;
+    max-width: 560px;
+    width: 90%;
+  }
+
+  .modal h3 {
+    font-family: 'Orbitron', sans-serif;
+    color: var(--acid);
+    font-size: 14px;
+    letter-spacing: 3px;
+    margin-bottom: 16px;
+  }
+
+  .modal-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 10px;
+    font-size: 11px;
+  }
+  .modal-row label { flex: 1; color: var(--dim); }
+
+  .modal-row select, .modal-row input {
+    flex: 2;
+    background: var(--bg3);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 11px;
+    padding: 6px 8px;
+  }
+
+  .modal-footer { display: flex; gap: 8px; justify-content: flex-end; margin-top: 20px; }
+
+  /* NOTE CONTEXT MENU */
+  .ctx-menu {
+    position: fixed;
+    background: var(--bg2);
+    border: 1px solid var(--border);
+    z-index: 2000;
+    display: none;
+    flex-direction: column;
+    min-width: 140px;
+  }
+  .ctx-menu.show { display: flex; }
+  .ctx-item {
+    padding: 8px 14px;
+    font-size: 11px;
+    cursor: pointer;
+    border-bottom: 1px solid var(--border);
+    color: var(--text);
+    transition: background 0.1s;
+  }
+  .ctx-item:last-child { border-bottom: none; }
+  .ctx-item:hover { background: rgba(180,255,0,0.08); color: var(--acid); }
+  .ctx-item.danger:hover { background: rgba(255,58,0,0.1); color: var(--red); }
+
+  .flash {
+    animation: flashAnim 0.3s ease;
+  }
+  @keyframes flashAnim {
+    0% { opacity: 1; }
+    50% { opacity: 0.3; }
+    100% { opacity: 1; }
+  }
+
+  /* Bulk send progress */
+  .progress-bar {
+    width: 100%;
+    height: 4px;
+    background: var(--bg3);
+    border: 1px solid var(--border);
+    margin-top: 8px;
+    overflow: hidden;
+  }
+  .progress-fill {
+    height: 100%;
+    background: var(--acid);
+    transition: width 0.2s;
+    box-shadow: var(--glow);
+  }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: var(--bg); }
+  ::-webkit-scrollbar-thumb { background: var(--border); }
+  ::-webkit-scrollbar-thumb:hover { background: var(--dim); }
+
+  /* Tooltip */
+  [data-tip] { position: relative; }
+  [data-tip]:hover::after {
+    content: attr(data-tip);
+    position: absolute;
+    bottom: calc(100% + 4px);
+    left: 50%;
+    transform: translateX(-50%);
+    background: var(--bg2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-size: 10px;
+    padding: 4px 8px;
+    white-space: nowrap;
+    z-index: 100;
+    pointer-events: none;
+  }
+
+  .tag {
+    display: inline-block;
+    padding: 2px 6px;
+    font-size: 9px;
+    background: rgba(180,255,0,0.1);
+    border: 1px solid rgba(180,255,0,0.3);
+    color: var(--acid);
+    letter-spacing: 1px;
+  }
+  .tag.red { background: rgba(255,58,0,0.1); border-color: rgba(255,58,0,0.3); color: var(--red); }
+
+  @keyframes blink {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.2; }
+  }
+  .blink { animation: blink 1s step-end infinite; }
+
+  /* ── CHAIN PLAYER ── */
+  .chain-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 16px;
+    background: #0d0d0d;
+    border-top: 1px solid var(--border);
+    flex-shrink: 0;
+    flex-wrap: wrap;
+  }
+  .chain-label {
+    font-size: 9px;
+    letter-spacing: 3px;
+    color: var(--dim);
+    flex-shrink: 0;
+  }
+  .chain-slots {
+    display: flex;
+    gap: 3px;
+    flex: 1;
+    flex-wrap: wrap;
+  }
+  .chain-slot {
+    width: 30px;
+    height: 30px;
+    background: var(--bg3);
+    border: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 9px;
+    color: var(--dim);
+    cursor: pointer;
+    user-select: none;
+    transition: all 0.1s;
+    position: relative;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .chain-slot:hover { border-color: var(--acid); color: var(--acid); }
+  .chain-slot.filled { border-color: #333; color: var(--text); background: #161616; }
+  .chain-slot.filled:hover { border-color: var(--acid); color: var(--acid); }
+  .chain-slot.playing-chain {
+    border-color: var(--acid);
+    background: rgba(180,255,0,0.12);
+    color: var(--acid);
+    box-shadow: var(--glow);
+  }
+  .chain-slot.empty-slot { opacity: 0.3; }
+  .chain-slot-bank { font-size: 7px; color: var(--dim); }
+  .chain-slot.filled .chain-slot-bank { color: var(--acid2); }
+  .chain-slot.playing-chain .chain-slot-bank { color: #fff; }
+
+  .chain-controls {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
+  }
+  .chain-btn {
+    padding: 5px 10px;
+    background: var(--bg3);
+    border: 1px solid var(--border);
+    color: var(--dim);
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 10px;
+    cursor: pointer;
+    transition: all 0.1s;
+    white-space: nowrap;
+  }
+  .chain-btn:hover { color: var(--text); border-color: var(--dim); }
+  .chain-btn.play { border-color: var(--acid); color: var(--acid); }
+  .chain-btn.play:hover { background: var(--acid); color: #000; box-shadow: var(--glow); }
+  .chain-btn.stop { border-color: var(--red); color: var(--red); }
+  .chain-btn.stop:hover { background: var(--red); color: #fff; }
+  .chain-btn.active-play { background: var(--acid); color: #000; box-shadow: var(--glow); animation: blink 0.5s step-end infinite; }
+
+  .chain-bpm-wrap {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 10px;
+    color: var(--dim);
+  }
+  .chain-bpm-wrap input[type=number] {
+    width: 52px;
+    background: var(--bg3);
+    border: 1px solid var(--border);
+    color: var(--acid);
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 11px;
+    padding: 3px 5px;
+    text-align: center;
+  }
+  .chain-beat-indicator {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--dim);
+    transition: background 0.05s;
+    flex-shrink: 0;
+  }
+  .chain-beat-indicator.on { background: var(--acid); box-shadow: var(--glow); }
+
+  .chain-repeat-wrap {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 9px;
+    color: var(--dim);
+  }
+  .chain-repeat-wrap select {
+    background: var(--bg3);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 10px;
+    padding: 2px 5px;
+    cursor: pointer;
+  }
+
+  .synth-knob-row {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .synth-knob-row label {
+    font-size: 8px;
+    color: var(--dim);
+    letter-spacing: 1px;
+  }
+  .synth-val {
+    font-size: 8px;
+    color: var(--acid1);
+    text-align: right;
+  }
+  .synth-slider {
+    width: 100%;
+    height: 3px;
+    accent-color: var(--acid1);
+    cursor: pointer;
+  }
+
+
+</style>
+</head>
+<body>
+
+<!-- HEADER -->
+<header>
+  <div class="logo">ACID<span>-</span>303 <span style="font-size:11px;color:var(--dim);letter-spacing:1px">TD-3 EDITOR</span></div>
+  <div class="midi-status">
+    <div class="midi-dot" id="midiDot"></div>
+    <span id="midiLabel">NO MIDI</span>
+    <select class="midi-select" id="midiSelect" onchange="selectMidiOutput()">
+      <option value="">-- select output --</option>
+    </select>
+    <select class="midi-select" id="midiInputSelect" onchange="selectMidiInput()">
+      <option value="">-- select input --</option>
+    </select>
+  </div>
+</header>
+
+<div class="main">
+  <!-- SIDEBAR -->
+  <div class="sidebar">
+    <div>
+      <div class="sidebar-section-label">GROUP / SECTION</div>
+      <!-- TD-3: 4 Groups (I-IV) × 2 Sections (A/B) × 8 Patterns = 64 -->
+      <div style="display:flex;flex-direction:column;gap:4px;" id="bankContainer"></div>
+    </div>
+
+    <div>
+      <div class="sidebar-section-label">SEND TO TD-3</div>
+      <div style="display:flex;flex-direction:column;gap:4px;">
+        <button class="btn accent" onclick="sendCurrentPattern()" data-tip="Send current pattern via MIDI">⟶ SEND CURRENT</button>
+        <button class="btn" onclick="openSendAllModal()" data-tip="Send all patterns to device">⟶ SEND ALL (64)</button>
+        <button class="btn" onclick="requestPatternDump()" data-tip="Receive current pattern from TD-3">⟵ RECEIVE</button>
+      </div>
+    </div>
+
+    <div>
+      <div class="sidebar-section-label">CHAIN PLAYER</div>
+      <div style="display:flex;flex-direction:column;gap:4px;">
+        <button class="btn accent" onclick="openChainModal()" data-tip="Build a pattern chain for live performance">⛓ BUILD CHAIN</button>
+        <button class="btn" id="chainBankSelect" onclick="chainCurrentBank()" data-tip="Add current bank to chain">+ ADD BANK A</button>
+      </div>
+    </div>
+
+    <div>
+      <div class="sidebar-section-label">GENERATE</div>
+      <div class="gen-settings">
+        <div class="gen-row">
+          <label>STYLE</label>
+          <select id="genStyle">
+            <option value="classic">✦ CLASSIC TB-303</option>
+            <option value="acid">ACID</option>
+            <option value="electro">ELECTRO</option>
+            <option value="techno">TECHNO</option>
+            <option value="minimal">MINIMAL</option>
+            <option value="random">RANDOM</option>
+          </select>
+        </div>
+        <div class="gen-row">
+          <label>KEY</label>
+          <select id="genKey">
+            <option>A</option><option>A#</option><option>B</option>
+            <option selected>C</option><option>C#</option><option>D</option>
+            <option>D#</option><option>E</option><option>F</option>
+            <option>F#</option><option>G</option><option>G#</option>
+          </select>
+        </div>
+        <div class="gen-row">
+          <label>SCALE</label>
+          <select id="genScale">
+            <option value="minor">Minor</option>
+            <option value="phrygian">Phrygian</option>
+            <option value="minor_pent">Minor Pent</option>
+            <option value="chromatic">Chromatic</option>
+            <option value="blues">Blues</option>
+          </select>
+        </div>
+        <div class="gen-row">
+          <label>DENSITY</label>
+          <input type="range" id="genDensity" min="1" max="10" value="9" oninput="document.getElementById('densVal').textContent=this.value">
+          <span class="gen-val" id="densVal">9</span>
+        </div>
+        <div class="gen-row">
+          <label>CHAOS</label>
+          <input type="range" id="genChaos" min="0" max="10" value="5" oninput="document.getElementById('chaosVal').textContent=this.value">
+          <span class="gen-val" id="chaosVal">5</span>
+        </div>
+        <div class="gen-row">
+          <label>OCTAVE</label>
+          <select id="genOctave">
+            <option value="1">Low (1-2)</option>
+            <option value="2" selected>Mid (2-3)</option>
+            <option value="3">High (3-4)</option>
+            <option value="4">Wide (1-4)</option>
+          </select>
+        </div>
+        <button class="btn accent" onclick="generatePattern()" style="margin-top:4px">✦ GENERATE</button>
+        <button class="btn" onclick="generateAllPatterns()">✦ GEN ALL BANKS</button>
+        <button class="btn accent" onclick="document.getElementById('genStyle').value='classic'; generateAllClassicBanks()" style="border-color:var(--acid2);color:var(--acid2)">♜ GEN CLASSIC BANKS</button>
+        <button class="btn accent" onclick="generateAllDarkClassicBanks()" style="border-color:#ff4444;color:#ff4444">☠ GEN DARK CLASSICS</button>
+        <button class="btn" onclick="mutatePattern()" data-tip="Slightly evolve current pattern">⟳ MUTATE</button>
+      </div>
+    </div>
+
+    <div>
+      <div class="sidebar-section-label">CLIPBOARD</div>
+      <div style="display:flex;flex-direction:column;gap:4px;">
+        <button class="btn" onclick="copyPattern()">COPY PATTERN</button>
+        <button class="btn" onclick="pastePattern()">PASTE PATTERN</button>
+        <button class="btn" onclick="clearPattern()">CLEAR PATTERN</button>
+      </div>
+    </div>
+
+    <div>
+
+    <!-- ── SYNTH EMULATOR ── -->
+    <div>
+      <div class="sidebar-section-label">303 EMULATOR</div>
+      <div style="display:flex;align-items:center;gap:6px;margin-bottom:6px;">
+        <button class="btn" id="synthPlayBtn" onclick="synthTogglePlay()" style="flex:1;border-color:var(--acid1);color:var(--acid1)">▶ PLAY</button>
+        <button class="btn" onclick="synthPreviewNote()" style="border-color:var(--dim);color:var(--dim)" title="Preview current note">♪</button>
+        <select id="synthWave" onchange="SYNTH.setParam('waveform',this.value)" style="background:var(--bg2);color:var(--fg);border:1px solid var(--border);font-family:inherit;font-size:9px;padding:3px 4px;cursor:pointer;">
+          <option value="sawtooth">SAW</option>
+          <option value="square">SQR</option>
+        </select>
+      </div>
+      <!-- Knob-style sliders -->
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:4px;">
+        <div class="synth-knob-row">
+          <label>CUTOFF</label>
+          <input type="range" min="80" max="8000" value="800" step="10"
+            oninput="SYNTH.setParam('cutoff',+this.value);this.previousElementSibling.previousElementSibling.textContent='CUTOFF '+Math.round(+this.value)+'Hz'"
+            class="synth-slider" title="Filter cutoff frequency">
+          <span class="synth-val">800Hz</span>
+        </div>
+        <div class="synth-knob-row">
+          <label>RESO</label>
+          <input type="range" min="0.5" max="30" value="15" step="0.5"
+            oninput="SYNTH.setParam('resonance',+this.value);this.nextElementSibling.textContent=parseFloat(+this.value).toFixed(1)"
+            class="synth-slider" title="Filter resonance">
+          <span class="synth-val">15.0</span>
+        </div>
+        <div class="synth-knob-row">
+          <label>ENV MOD</label>
+          <input type="range" min="0" max="1" value="0.6" step="0.01"
+            oninput="SYNTH.setParam('envMod',+this.value);this.nextElementSibling.textContent=Math.round(+this.value*100)+'%'"
+            class="synth-slider" title="Filter envelope amount">
+          <span class="synth-val">60%</span>
+        </div>
+        <div class="synth-knob-row">
+          <label>DECAY</label>
+          <input type="range" min="0.05" max="2" value="0.4" step="0.01"
+            oninput="SYNTH.setParam('decay',+this.value);this.nextElementSibling.textContent=(+this.value).toFixed(2)+'s'"
+            class="synth-slider" title="Filter envelope decay">
+          <span class="synth-val">0.40s</span>
+        </div>
+        <div class="synth-knob-row">
+          <label>DIST</label>
+          <input type="range" min="0" max="1" value="0" step="0.01"
+            oninput="SYNTH.setParam('distAmt',+this.value);this.nextElementSibling.textContent=Math.round(+this.value*100)+'%'"
+            class="synth-slider" title="Distortion">
+          <span class="synth-val">0%</span>
+        </div>
+        <div class="synth-knob-row">
+          <label>VOL</label>
+          <input type="range" min="0" max="1" value="0.7" step="0.01"
+            oninput="SYNTH.setParam('volume',+this.value);this.nextElementSibling.textContent=Math.round(+this.value*100)+'%'"
+            class="synth-slider" title="Master volume">
+          <span class="synth-val">70%</span>
+        </div>
+      </div>
+      <div style="margin-top:4px;display:flex;align-items:center;gap:6px;">
+        <span style="font-size:9px;color:var(--dim);flex-shrink:0">BPM</span>
+        <input type="range" min="60" max="180" value="130" step="1" id="synthBpm"
+          oninput="document.getElementById('synthBpmVal').textContent=this.value"
+          style="flex:1;accent-color:var(--acid1);cursor:pointer;">
+        <span id="synthBpmVal" style="font-size:9px;color:var(--acid1);width:26px;text-align:right">130</span>
+      </div>
+      <!-- Step indicator LEDs -->
+      <div id="synthStepLeds" style="display:flex;gap:2px;margin-top:6px;">
+      </div>
+    </div>
+
+
+      <div class="sidebar-section-label">FILE</div>
+      <div style="display:flex;flex-direction:column;gap:4px;">
+        <button class="btn" onclick="exportProject()">EXPORT JSON</button>
+        <button class="btn" onclick="importProject()">IMPORT JSON</button>
+        <button class="btn danger" onclick="resetAll()">RESET ALL</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MAIN CONTENT -->
+  <div class="content">
+    <div class="toolbar">
+      <div class="pattern-info" id="patternInfo">I-A-1</div>
+
+      <div class="toolbar-group" style="gap:2px;">
+        <span style="font-size:9px;color:var(--dim);margin-right:4px;">STEPS</span>
+        <button class="length-btn" onclick="setLength(8)">8</button>
+        <button class="length-btn active" id="len16" onclick="setLength(16)">16</button>
+      </div>
+
+      <div class="toolbar-group">
+        <button class="tool-btn" id="toolPencil" onclick="setTool('pencil')" title="Draw notes">✎ DRAW</button>
+        <button class="tool-btn" id="toolErase" onclick="setTool('erase')" title="Erase notes">✕ ERASE</button>
+        <button class="tool-btn" id="toolAccent" onclick="setTool('accent')" title="Toggle accent">▲ ACCENT</button>
+        <button class="tool-btn" id="toolSlide" onclick="setTool('slide')" title="Toggle slide">~ SLIDE</button>
+      </div>
+
+      <div class="toolbar-group">
+        <button class="tool-btn" onclick="shiftPattern(-1)" data-tip="Shift pattern left">◀ SHIFT</button>
+        <button class="tool-btn" onclick="shiftPattern(1)" data-tip="Shift pattern right">SHIFT ▶</button>
+        <button class="tool-btn" onclick="reversePattern()" data-tip="Reverse pattern">↔ REV</button>
+        <button class="tool-btn" onclick="transposePattern(-1)" data-tip="Transpose -1 semitone">♭ -1</button>
+        <button class="tool-btn" onclick="transposePattern(1)" data-tip="Transpose +1 semitone">♯ +1</button>
+        <button class="tool-btn" onclick="transposePattern(-12)">⬇ OCT</button>
+        <button class="tool-btn" onclick="transposePattern(12)">⬆ OCT</button>
+      </div>
+
+      <div class="toolbar-group" style="margin-left:auto;">
+        <button class="tool-btn active" id="showPianoBtn" onclick="togglePianoRoll()">ROLL</button>
+        <button class="tool-btn" id="showStepsBtn" onclick="toggleStepView()">STEPS</button>
+      </div>
+    </div>
+
+    <!-- Step numbers -->
+    <div class="step-bar" id="stepBar"></div>
+
+    <!-- Piano Roll -->
+    <div class="piano-roll-wrap" id="pianoRollWrap">
+      <div class="piano-roll" id="pianoRoll">
+        <div class="piano-keys" id="pianoKeys"></div>
+        <div class="grid-area" id="gridArea"></div>
+      </div>
+    </div>
+
+    <!-- Step Sequencer (compact view) -->
+    <div class="step-seq" id="stepSeqArea" style="display:none">
+      <div>
+        <div class="step-row-label">ACTIVE STEPS</div>
+        <div class="step-buttons" id="stepButtons"></div>
+      </div>
+    </div>
+
+    <!-- CHAIN PLAYER BAR -->
+    <div class="chain-bar" id="chainBar">
+      <span class="chain-label">CHAIN</span>
+      <div class="chain-slots" id="chainSlots"></div>
+      <div class="chain-controls">
+        <div class="chain-beat-indicator" id="chainBeatDot"></div>
+        <div class="chain-bpm-wrap">
+          <span>BPM</span>
+          <input type="number" id="chainBpm" value="130" min="40" max="300">
+        </div>
+        <div class="chain-repeat-wrap">
+          <span>×</span>
+          <select id="chainRepeat">
+            <option value="1">1</option>
+            <option value="2" selected>2</option>
+            <option value="4">4</option>
+            <option value="8">8</option>
+            <option value="0">∞</option>
+          </select>
+        </div>
+        <button class="chain-btn play" id="chainPlayBtn" onclick="toggleChainPlay()">▶ PLAY</button>
+        <button class="chain-btn" onclick="stepChainBack()">◀◀</button>
+        <button class="chain-btn" onclick="stepChainFwd()">▶▶</button>
+        <button class="chain-btn stop" onclick="stopChain()">■ STOP</button>
+        <button class="chain-btn" onclick="clearChain()">✕ CLR</button>
+      </div>
+    </div>
+
+    <div class="statusbar">
+      <div class="status-item">NOTE <span class="status-val" id="statusNote">--</span></div>
+      <div class="status-item">STEP <span class="status-val" id="statusStep">--</span></div>
+      <div class="status-item">TD-3 <span class="status-val" id="statusPattern">I-A-1</span></div>
+      <div class="status-item">NOTES <span class="status-val" id="statusNoteCount">0</span></div>
+      <div class="status-item" style="margin-left:auto;">
+        <span id="statusMsg" class="tag" style="visibility:hidden">OK</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- SEND ALL MODAL -->
+<div class="overlay" id="sendAllOverlay">
+  <div class="modal">
+    <h3>SEND ALL PATTERNS</h3>
+    <div style="font-size:11px;color:var(--dim);line-height:1.7;margin-bottom:16px;">
+      This will send all 64 patterns (Banks A–H, patterns 1–8) to the TD-3 via MIDI SysEx.
+      Ensure your TD-3 is connected and in receive mode.<br><br>
+      <span style="color:var(--red);">⚠ This will overwrite ALL patterns on the device.</span>
+    </div>
+    <div class="modal-row">
+      <label>DELAY (ms)</label>
+      <input type="number" id="sendDelay" value="200" min="50" max="2000" style="max-width:100px">
+    </div>
+    <div id="sendProgress" style="display:none;">
+      <div style="font-size:11px;color:var(--dim);margin-bottom:4px;" id="sendProgressLabel">Sending 0/64...</div>
+      <div class="progress-bar"><div class="progress-fill" id="sendProgressFill" style="width:0%"></div></div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn" onclick="closeSendAllModal()">CANCEL</button>
+      <button class="btn accent" onclick="sendAllPatterns()">⟶ SEND ALL</button>
+    </div>
+  </div>
+</div>
+
+<!-- CHAIN BUILDER MODAL -->
+<div class="overlay" id="chainOverlay">
+  <div class="modal" style="min-width:500px;max-width:680px">
+    <h3>⛓ CHAIN BUILDER</h3>
+    <div style="font-size:11px;color:var(--dim);line-height:1.8;margin-bottom:14px;">
+      Build a sequence of patterns to play one after another. Each slot can be any pattern from any bank.
+      The chain player sends each pattern to the TD-3 just before it plays, so the device always has the right pattern loaded.
+    </div>
+
+    <!-- Bank quick-add buttons -->
+    <div style="margin-bottom:12px;">
+      <div style="font-size:9px;letter-spacing:2px;color:var(--dim);margin-bottom:6px;">QUICK ADD — ENTIRE BANK</div>
+      <div style="display:flex;gap:4px;flex-wrap:wrap;" id="chainBankBtns"></div>
+    </div>
+
+    <!-- Single pattern add -->
+    <div style="margin-bottom:12px;display:flex;align-items:center;gap:8px;font-size:11px;">
+      <span style="color:var(--dim);font-size:9px;letter-spacing:1px;">ADD SINGLE</span>
+      <select id="chainAddBank" style="background:var(--bg3);border:1px solid var(--border);color:var(--text);font-family:'Share Tech Mono',monospace;font-size:11px;padding:3px 6px;">
+        <option value="0">Group I-A</option><option value="1">Group I-B</option>
+        <option value="2">Group II-A</option><option value="3">Group II-B</option>
+        <option value="4">Group III-A</option><option value="5">Group III-B</option>
+        <option value="6">Group IV-A</option><option value="7">Group IV-B</option>
+      </select>
+      <select id="chainAddPat" style="background:var(--bg3);border:1px solid var(--border);color:var(--text);font-family:'Share Tech Mono',monospace;font-size:11px;padding:3px 6px;">
+        <option value="0">Pat 1</option><option value="1">Pat 2</option>
+        <option value="2">Pat 3</option><option value="3">Pat 4</option>
+        <option value="4">Pat 5</option><option value="5">Pat 6</option>
+        <option value="6">Pat 7</option><option value="7">Pat 8</option>
+      </select>
+      <button class="btn accent" style="padding:5px 12px;font-size:10px;" onclick="chainAddSingle()">+ ADD</button>
+    </div>
+
+    <!-- Chain preview -->
+    <div style="font-size:9px;letter-spacing:2px;color:var(--dim);margin-bottom:6px;">CHAIN SEQUENCE (<span id="chainLenLabel">0</span> STEPS)</div>
+    <div id="chainPreview" style="display:flex;flex-wrap:wrap;gap:3px;min-height:40px;padding:8px;background:var(--bg3);border:1px solid var(--border);margin-bottom:12px;"></div>
+
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:14px;font-size:11px;">
+      <span style="font-size:9px;color:var(--dim);letter-spacing:1px;">PLAY MODE</span>
+      <select id="chainMode" style="background:var(--bg3);border:1px solid var(--border);color:var(--text);font-family:'Share Tech Mono',monospace;font-size:11px;padding:3px 6px;">
+        <option value="sequential">Sequential</option>
+        <option value="pingpong">Ping-Pong</option>
+        <option value="random">Random</option>
+      </select>
+      <span style="font-size:9px;color:var(--dim);letter-spacing:1px;margin-left:8px;">BARS PER PATTERN</span>
+      <select id="chainBarsPerPat" style="background:var(--bg3);border:1px solid var(--border);color:var(--text);font-family:'Share Tech Mono',monospace;font-size:11px;padding:3px 6px;">
+        <option value="1">1 bar</option>
+        <option value="2" selected>2 bars</option>
+        <option value="4">4 bars</option>
+        <option value="8">8 bars</option>
+      </select>
+    </div>
+
+    <div class="modal-footer">
+      <button class="btn danger" onclick="clearChainFromModal()">CLEAR ALL</button>
+      <button class="btn" onclick="closeChainModal()">CLOSE</button>
+      <button class="btn accent" onclick="closeChainModal(); startChainIfReady()">▶ START CHAIN</button>
+    </div>
+  </div>
+</div>
+
+<!-- CHAIN SLOT CONTEXT MENU -->
+<div class="ctx-menu" id="chainCtxMenu">
+  <div class="ctx-item" onclick="chainCtxRemove()">Remove Slot</div>
+  <div class="ctx-item" onclick="chainCtxMoveLeft()">Move Left</div>
+  <div class="ctx-item" onclick="chainCtxMoveRight()">Move Right</div>
+  <div class="ctx-item danger" onclick="closeChainCtx()">Cancel</div>
+</div>
+<div class="ctx-menu" id="ctxMenu">
+  <div class="ctx-item" onclick="ctxToggleAccent()">Toggle Accent</div>
+  <div class="ctx-item" onclick="ctxToggleSlide()">Toggle Slide</div>
+  <div class="ctx-item" onclick="ctxDeleteNote()">Delete Note</div>
+  <div class="ctx-item danger" onclick="closeCtxMenu()">Cancel</div>
+</div>
+
+<input type="file" id="importFile" style="display:none" accept=".json" onchange="handleImport(event)">
+
+<script>
+// ================================================================
+// CONSTANTS & MIDI SPECS
+// ================================================================
+
+// TD-3 Note range: C1–C5 (MIDI 36–84 but we'll show wider)
+const NOTES = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+const NOTE_MIN = 24;  // C1 (TD-3 sequencer low end)
+const NOTE_MAX = 60;  // C4 (TD-3 sequencer high end — practical range C1-C4)
+// TD-3 SysEx pitch range: MIDI 24-72, but sequencer UI range is C1-C4 (24-60)
+const TOTAL_ROWS = NOTE_MAX - NOTE_MIN + 1;
+
+// Scale intervals
+const SCALES = {
+  minor:       [0,2,3,5,7,8,10],
+  phrygian:    [0,1,3,5,7,8,10],
+  minor_pent:  [0,3,5,7,10],
+  chromatic:   [0,1,2,3,4,5,6,7,8,9,10,11],
+  blues:       [0,3,5,6,7,10],
+};
+
+// TD-3 MIDI transport constants
+const MIDI_CLOCK = 0xF8;
+const MIDI_START = 0xFB;
+const MIDI_STOP  = 0xFC;
+
+// Banks: 0x00–0x07 = A–H, patterns 0–7 per bank
+// TD-3 addressing: 4 Groups (I-IV) × 2 Sections (A/B) × 8 Patterns = 64
+// Our bankIdx 0-7 maps to: Group=(bankIdx>>1)+1, Section=bankIdx%2 ? 'B':'A'
+// SysEx: group=bankIdx>>1 (0-3), section=patIdx+(bankIdx&1)*8 (0-15)
+const BANK_NAMES    = ['A','B','C','D','E','F','G','H']; // internal keys (unchanged)
+const TD3_GROUP_NAMES = ['I','II','III','IV'];  // TD-3 Group names
+const TD3_SECTION   = (b) => b % 2 === 0 ? 'A' : 'B';  // A or B
+const TD3_GROUP     = (b) => TD3_GROUP_NAMES[Math.floor(b / 2)]; // I-IV
+const TD3_LABEL     = (b, p) => `${TD3_GROUP(b)}-${TD3_SECTION(b)}-${p+1}`; // e.g. "II-B-4"
+const TD3_LONG      = (b, p) => `GROUP ${TD3_GROUP(b)}  SECTION ${TD3_SECTION(b)}  PAT ${p+1}`;
+
+// ================================================================
+// STATE
+// ================================================================
+
+let midiAccess = null;
+let midiOutput = null;
+let midiInput = null;
+
+// All 64 patterns: [bank][pattern] = { steps: [{note, active, accent, slide}], length }
+let patterns = [];
+let currentBank = 0;
+let currentPattern = 0;
+let clipboard = null;
+let activeTool = 'pencil';
+let pianoRollView = true;
+let ctxTargetNote = null;
+let playingStep = -1;
+
+function initPatterns() {
+  patterns = [];
+  for (let b = 0; b < 8; b++) {
+    patterns[b] = [];
+    for (let p = 0; p < 8; p++) {
+      patterns[b][p] = createEmptyPattern();
+    }
+  }
+}
+
+function createEmptyPattern(length = 16) {
+  return {
+    length,
+    steps: Array.from({ length: 16 }, () => ({ note: 48, active: false, accent: false, slide: false }))
+  };
+}
+
+function getCurrentPattern() {
+  return patterns[currentBank][currentPattern];
+}
+
+// ================================================================
+// INIT
+// ================================================================
+
+window.addEventListener('load', () => {
+  initPatterns();
+  buildBankUI();
+  buildPianoRoll();
+  buildStepBar();
+  buildStepButtons();
+  renderPattern();
+  initMidi();
+  updatePatternInfo();
+  renderChainBar();
+});
+
+// ================================================================
+// MIDI
+// ================================================================
+
+async function initMidi() {
+  try {
+    midiAccess = await navigator.requestMIDIAccess({ sysex: true });
+    populateMidiDevices();
+    midiAccess.onstatechange = populateMidiDevices;
+    // Auto-select TD-3
+    for (const [id, output] of midiAccess.outputs) {
+      if (output.name.toLowerCase().includes('td')) {
+        midiOutput = output;
+        document.getElementById('midiSelect').value = id;
+        break;
+      }
+    }
+    updateMidiStatus();
+  } catch (e) {
+    console.warn('MIDI not available:', e);
+    document.getElementById('midiLabel').textContent = 'MIDI DENIED';
+  }
+}
+
+function populateMidiDevices() {
+  const outSel = document.getElementById('midiSelect');
+  const inSel = document.getElementById('midiInputSelect');
+  const prevOut = outSel.value;
+  const prevIn = inSel.value;
+
+  outSel.innerHTML = '<option value="">-- output --</option>';
+  inSel.innerHTML = '<option value="">-- input --</option>';
+
+  for (const [id, output] of midiAccess.outputs) {
+    const opt = new Option(output.name, id);
+    outSel.appendChild(opt);
+  }
+  for (const [id, input] of midiAccess.inputs) {
+    const opt = new Option(input.name, id);
+    inSel.appendChild(opt);
+  }
+
+  if (prevOut) outSel.value = prevOut;
+  if (prevIn) inSel.value = prevIn;
+  updateMidiStatus();
+}
+
+function selectMidiOutput() {
+  const id = document.getElementById('midiSelect').value;
+  midiOutput = id ? midiAccess.outputs.get(id) : null;
+  updateMidiStatus();
+}
+
+function selectMidiInput() {
+  const id = document.getElementById('midiInputSelect').value;
+  if (midiInput) midiInput.onmidimessage = null;
+  midiInput = id ? midiAccess.inputs.get(id) : null;
+  if (midiInput) midiInput.onmidimessage = onMidiMessage;
+  updateMidiStatus();
+}
+
+function updateMidiStatus() {
+  const dot = document.getElementById('midiDot');
+  const lbl = document.getElementById('midiLabel');
+  if (midiOutput) {
+    dot.className = 'midi-dot connected';
+    lbl.textContent = midiOutput.name.substring(0, 20);
+  } else if (midiAccess) {
+    dot.className = 'midi-dot';
+    lbl.textContent = 'MIDI READY';
+  } else {
+    dot.className = 'midi-dot';
+    lbl.textContent = 'NO MIDI';
+  }
+}
+
+function flashMidi() {
+  const dot = document.getElementById('midiDot');
+  dot.className = 'midi-dot active';
+  setTimeout(() => updateMidiStatus(), 150);
+}
+
+function onMidiMessage(e) {
+  // Handle incoming SysEx / patterns from TD-3
+  const data = e.data;
+  if (data[0] === 0xF0) {
+    parseSysEx(data);
+  }
+}
+
+// ================================================================
+// TD-3 SYSEX PROTOCOL — Based on reverse-engineering at 303patterns.com
+//
+// All messages: F0 00 20 32 00 01 0A [cmd...] F7
+// Header bytes 01-06 are always: 00 20 32 00 01 0A
+//
+// REQUEST PATTERN:  F0 00 20 32 00 01 0A 77 [group 0-3] [pattern 0-7] F7
+// PATTERN RESPONSE: F0 00 20 32 00 01 0A 78 [group] [pattern] 00 00
+//   [pitch×16 = 32 bytes, 2 bytes each, MSB+LSB]
+//   [accent×16 = 32 bytes, 2 bytes each, 00+bool]
+//   [slide×16  = 32 bytes, 2 bytes each, 00+bool]
+//   [triplet 2 bytes] [step_count 2 bytes] [00 00]
+//   [tie 4 bytes] [rest 4 bytes] F7
+//   Total data payload = 4+32+32+32+2+2+2+4+4 = 114 bytes after cmd/group/pat
+//
+// PUT PATTERN: send the exact same 78 response format back to the device
+//
+// CLOCK: F8 = clock tick (24 per quarter note)
+//        FB = start, FC = stop
+//
+// NOTES: MIDI note pitches on TD-3 are one octave LOWER than standard MIDI.
+//        TD-3 middle C (C2) = MIDI note 0x24 (36).
+//        Our editor stores standard MIDI notes so we subtract 12 on send.
+//        Group 0-3 maps to what the device calls "groups 1-4".
+//        Pattern 0-7 within each group = patterns 1-8 (Section A).
+//        Pattern 8-15 = Section B patterns 1-8.
+//        We use groups 0-7 as "banks A-H", encoding as group=floor(b/2),
+//        section offset = (b%2)*8 + p.
+// ================================================================
+
+function buildRequestSysex(bankIdx, patIdx) {
+  // bankIdx 0-7 = our "banks A-H"
+  // Map to TD-3: group = floor(bankIdx/2), pattern = (bankIdx%2)*8 + patIdx
+  const group   = Math.floor(bankIdx / 2) & 0x0F;
+  const pattern = ((bankIdx % 2) * 8 + patIdx) & 0x0F;
+  return new Uint8Array([0xF0, 0x00, 0x20, 0x32, 0x00, 0x01, 0x0A,
+    0x77, group, pattern, 0xF7]);
+}
+
+function buildPatternSysex(bankIdx, patIdx) {
+  const pat    = patterns[bankIdx][patIdx];
+  const steps  = pat.steps;
+  const length = Math.max(1, Math.min(16, pat.length));
+
+  const group   = Math.floor(bankIdx / 2) & 0x0F;
+  const pattern = ((bankIdx % 2) * 8 + patIdx) & 0x0F;
+
+  // Build per-step arrays (1:1 with steps)
+  const pitchArr  = [];
+  const accentArr = [];
+  const slideArr  = [];
+  const restArr   = [];  // 0=active, 1=rest
+
+  for (let i = 0; i < 16; i++) {
+    const s      = steps[i];
+    const active = s && s.active && i < length;
+    pitchArr.push(active ? Math.max(24, Math.min(60, s.note)) : 0x18);
+    accentArr.push(active && s.accent ? 1 : 0);
+    slideArr.push(active && s.slide  ? 1 : 0);
+    restArr.push(active ? 0 : 1);
+  }
+
+  // ── CRITICAL: Pack pitches/accents/slides to front of array ──
+  // The TD-3 stores only active-step data packed to the front.
+  // Active steps pull notes from pitch[0], pitch[1], pitch[2]... in order.
+  // Without this, every inactive step inserts a null pitch that offsets all subsequent notes.
+  function packByRests(arr, off) {
+    const packed = new Array(16).fill(off);
+    let cur = 0;
+    for (let i = 0; i < 16; i++) {
+      if (restArr[i] === 0) packed[cur++] = arr[i];
+    }
+    return packed;
+  }
+
+  const packedPitches  = packByRests(pitchArr,  0x18);
+  const packedAccents  = packByRests(accentArr, 0);
+  const packedSlides   = packByRests(slideArr,  0);
+
+  // ── Encode packed arrays to nibble-split bytes (2 bytes per step) ──
+  // Each value V → bytes: [(V>>4)&0x0F, V&0x0F]
+  // pitch  0x18=24 → 0x01, 0x08  |  note 36=0x24 → 0x02, 0x04
+  // accent/slide 0 → 0x00, 0x00  |  1   → 0x00, 0x01
+  function toNibbleBytes(arr) {
+    const out = [];
+    for (const v of arr) out.push((v >> 4) & 0x0F, v & 0x0F);
+    return out;
+  }
+
+  const pitchBytes  = toNibbleBytes(packedPitches);
+  const accentBytes = toNibbleBytes(packedAccents);
+  const slideBytes  = toNibbleBytes(packedSlides);
+
+  // ── Step count: nibble-split ──
+  // 16 steps → 0x10 → bytes 0x01, 0x00
+  const stepCountMSB = (length >> 4) & 0x0F;
+  const stepCountLSB = length & 0x0F;
+
+  // ── Ties: all 1 (no ties) ──
+  // packTiesRests([1,1,...,1]) = [0x0F, 0x0F, 0x0F, 0x0F]
+  const tieBits = [0x0F, 0x0F, 0x0F, 0x0F];
+
+  // ── Rest bitmask: 4 bytes using packTiesRests layout ──
+  // Layout: [xxxx7654, xxxx3210, xxxxFEDC, xxxxBA98]
+  // bit=1 means REST for that step
+  function packRests(rests) {
+    return [
+      (rests[7]<<3)|(rests[6]<<2)|(rests[5]<<1)|rests[4],
+      (rests[3]<<3)|(rests[2]<<2)|(rests[1]<<1)|rests[0],
+      (rests[15]<<3)|(rests[14]<<2)|(rests[13]<<1)|rests[12],
+      (rests[11]<<3)|(rests[10]<<2)|(rests[9]<<1)|rests[8],
+    ];
+  }
+  const restBits = packRests(restArr);
+
+  // ── Assemble final message (should be 123 bytes) ──
+  // Wait — let me recount with the ACTUAL subatomicglue layout:
+  // They use msg byte indices 0x07..0x79, then F7 at end.
+  // Length of sysex_td3 body: 0x79 - 0x07 + 1 = 0x73 = 115 bytes of body
+  // + header (F0, 00 20 32 00 01 0A = 7 bytes) + F7 = 7 + 115 + 1 = 123 bytes
+  // 
+  // Their msg array is allocated as: new Array((0x79-0x7)+1).fill(0) = 0x73 = 115 elements
+  // Then sysex_td3 wraps it: [F0, 00,20,32,00,01,0A, ...115 bytes..., F7] = 7+115+1 = 123
+  //
+  // Byte positions (0-indexed in full message):
+  // [7]       = 0x78 (cmd)
+  // [8]       = group
+  // [9]       = pattern  
+  // [0x0A=10, 0x0B=11] = unknown zeros (nibble-split of 0)
+  // [0x0C=12 .. 0x2B=43] = pitches (32 bytes = 16 × 2)
+  // [0x2C=44 .. 0x4B=75] = accents (32 bytes)
+  // [0x4C=76 .. 0x6B=107] = slides (32 bytes)
+  // [0x6C=108, 0x6D=109] = triplet mode (nibble-split, 0=off)
+  // [0x6E=110, 0x6F=111] = step count (nibble-split)
+  // [0x70=112, 0x71=113] = unknown zeros
+  // [0x72=114 .. 0x75=117] = ties (4 bytes)
+  // [0x76=118 .. 0x79=121] = rests (4 bytes)
+  // [122] = F7
+  // TOTAL = 123 bytes
+
+  const msg = [
+    0xF0, 0x00, 0x20, 0x32, 0x00, 0x01, 0x0A,  // header [0-6]
+    0x78,            // [7]  cmd: set pattern
+    group,           // [8]
+    pattern,         // [9]
+    0x00, 0x00,      // [10-11] unknown zeros
+    ...pitchBytes,   // [12-43]  32 bytes
+    ...accentBytes,  // [44-75]  32 bytes
+    ...slideBytes,   // [76-107] 32 bytes
+    0x00, 0x00,      // [108-109] triplet: off
+    stepCountMSB, stepCountLSB, // [110-111]
+    0x00, 0x00,      // [112-113] unknown zeros
+    ...tieBits,      // [114-117]
+    ...restBits,     // [118-121]
+    0xF7             // [122]
+  ];
+
+  return new Uint8Array(msg);
+}
+
+
+function parseSysEx(data) {
+  // Full message is 123 bytes:
+  // [0-6]   F0 00 20 32 00 01 0A (header)
+  // [7]     0x78 (pattern response)
+  // [8]     group, [9] pattern
+  // [10-11] 00 00 (unknown)
+  // [12-43] pitches (16 × nibble-split bytes, FRONT-PACKED by active steps)
+  // [44-75] accents (16 × nibble-split)
+  // [76-107] slides (16 × nibble-split)
+  // [108-109] triplet
+  // [110-111] step count (nibble-split)
+  // [112-113] unknown
+  // [114-117] ties (4-byte bitmask)
+  // [118-121] rests (4-byte bitmask: bit=1 means rest/inactive)
+  // [122] F7
+
+  if (data.length < 123) return;
+  if (data[1] !== 0x00 || data[2] !== 0x20 || data[3] !== 0x32) return;
+  if (data[6] !== 0x78) return;
+
+  const group   = data[7];
+  const patByte = data[8];
+  const bankIdx = (group * 2) + (patByte >= 8 ? 1 : 0);
+  const patIdx  = patByte % 8;
+  if (bankIdx > 7 || patIdx > 7) return;
+
+  const pat = patterns[bankIdx][patIdx];
+
+  // ── Step count ──
+  const stepCount = ((data[110] & 0x0F) << 4) | (data[111] & 0x0F);
+  pat.length = (stepCount === 0 || stepCount > 16) ? 16 : stepCount;
+
+  // ── Decode rest bitmask (byte positions 118-121) ──
+  // Layout: [xxxx7654, xxxx3210, xxxxFEDC, xxxxBA98]  bit=1 means REST
+  const rb = [data[118], data[119], data[120], data[121]];
+  const rests = [
+    rb[1]     & 1, rb[1]>>1 & 1, rb[1]>>2 & 1, rb[1]>>3 & 1,
+    rb[0]     & 1, rb[0]>>1 & 1, rb[0]>>2 & 1, rb[0]>>3 & 1,
+    rb[3]     & 1, rb[3]>>1 & 1, rb[3]>>2 & 1, rb[3]>>3 & 1,
+    rb[2]     & 1, rb[2]>>1 & 1, rb[2]>>2 & 1, rb[2]>>3 & 1,
+  ];
+
+  // ── Decode front-packed pitch/accent/slide arrays ──
+  // Each pair of nibble bytes → one value: (byte1<<4)|byte2
+  function fromNibbleBytes(startOff, count) {
+    const out = [];
+    for (let i = 0; i < count; i++) out.push(((data[startOff+i*2]&0x0F)<<4)|(data[startOff+i*2+1]&0x0F));
+    return out;
+  }
+  const packedPitches  = fromNibbleBytes(12,  16);
+  const packedAccents  = fromNibbleBytes(44,  16);
+  const packedSlides   = fromNibbleBytes(76,  16);
+
+  // ── Unpack: expand front-packed arrays back to per-step positions ──
+  function unpackByRests(packed, rests, off) {
+    const out = new Array(16).fill(off);
+    let idx = 0;
+    for (let i = 0; i < 16; i++) {
+      if (rests[i] === 0) out[i] = packed[idx++];
+    }
+    return out;
+  }
+  const pitches  = unpackByRests(packedPitches,  rests, 0x18);
+  const accents  = unpackByRests(packedAccents,  rests, 0);
+  const slides   = unpackByRests(packedSlides,   rests, 0);
+
+  // ── Build step objects ──
+  for (let i = 0; i < 16; i++) {
+    pat.steps[i] = {
+      note:   Math.max(NOTE_MIN, Math.min(NOTE_MAX, pitches[i])),
+      active: rests[i] === 0 && i < pat.length,
+      accent: accents[i] === 1,
+      slide:  slides[i]  === 1,
+    };
+  }
+
+  showStatus(`RECEIVED ${TD3_LABEL(bankIdx, patIdx)}`);
+  if (bankIdx === currentBank && patIdx === currentPattern) {
+    renderPattern();
+    buildStepButtons();
+    updateNoteCount();
+    updateBankUI();
+  }
+}
+
+
+function sendPatternSysex(bankIdx, patIdx) {
+  if (!midiOutput) { showStatus('NO MIDI OUTPUT', true); return false; }
+  const msg = buildPatternSysex(bankIdx, patIdx);
+  // Debug: log the full SysEx hex to console
+  const hexStr = Array.from(msg).map(b => b.toString(16).padStart(2,'0').toUpperCase()).join(' ');
+  console.log('[TD3 SysEx] len=' + msg.length + '\nFULL: ' + hexStr);
+  console.log('[TD3 SysEx] rest bytes[118-121]: ' + 
+    Array.from(msg.slice(118,122)).map(b=>b.toString(16).padStart(2,'0')).join(' '));
+  console.log('[TD3 SysEx] step count[110-111]: ' + 
+    msg[110].toString(16) + ' ' + msg[111].toString(16));
+  console.log('[TD3 SysEx] pitches[12-43]: ' + 
+    Array.from(msg.slice(12,44)).map(b=>b.toString(16).padStart(2,'0')).join(' '));
+  // Show decoded rest bitmask
+  const rb = [msg[118],msg[119],msg[120],msg[121]];
+  const restDecode = [];
+  const rmap = [[7,rb[0],0x08],[6,rb[0],0x04],[5,rb[0],0x02],[4,rb[0],0x01],
+                [3,rb[1],0x08],[2,rb[1],0x04],[1,rb[1],0x02],[0,rb[1],0x01],
+                [15,rb[2],0x08],[14,rb[2],0x04],[13,rb[2],0x02],[12,rb[2],0x01],
+                [11,rb[3],0x08],[10,rb[3],0x04],[9,rb[3],0x02],[8,rb[3],0x01]];
+  const activeSteps = rmap.filter(([s,b,m])=>!(b&m)).map(([s])=>s+1).sort((a,b)=>a-b);
+  const restSteps   = rmap.filter(([s,b,m])=>  b&m ).map(([s])=>s+1).sort((a,b)=>a-b);
+  console.log('[TD3 SysEx] ACTIVE steps: ' + activeSteps.join(','));
+  console.log('[TD3 SysEx] REST   steps: ' + restSteps.join(','));
+  midiOutput.send(msg);
+  flashMidi();
+  return true;
+}
+
+
+function sendCurrentPattern() {
+  if (sendPatternSysex(currentBank, currentPattern)) {
+    showStatus(`SENT ${TD3_LABEL(currentBank, currentPattern)}`);
+  }
+}
+
+function requestPatternDump() {
+  if (!midiOutput) { showStatus('NO MIDI OUTPUT', true); return; }
+  const msg = buildRequestSysex(currentBank, currentPattern);
+  midiOutput.send(msg);
+  flashMidi();
+  showStatus(`REQUESTING ${TD3_LABEL(currentBank, currentPattern)}…`);
+}
+
+function openSendAllModal() {
+  document.getElementById('sendAllOverlay').classList.add('show');
+  document.getElementById('sendProgress').style.display = 'none';
+}
+
+function closeSendAllModal() {
+  document.getElementById('sendAllOverlay').classList.remove('show');
+}
+
+async function sendAllPatterns() {
+  if (!midiOutput) { showStatus('NO MIDI OUTPUT', true); closeSendAllModal(); return; }
+  const delay = parseInt(document.getElementById('sendDelay').value) || 200;
+  const progressLabel = document.getElementById('sendProgressLabel');
+  const progressFill = document.getElementById('sendProgressFill');
+  document.getElementById('sendProgress').style.display = 'block';
+
+  let count = 0;
+  for (let b = 0; b < 8; b++) {
+    for (let p = 0; p < 8; p++) {
+      count++;
+      progressLabel.textContent = `Sending ${count}/64 — ${TD3_LABEL(b, p)}...`;
+      progressFill.style.width = `${(count / 64) * 100}%`;
+      sendPatternSysex(b, p);
+      await sleep(delay);
+    }
+  }
+
+  progressLabel.textContent = 'Done! All 64 patterns sent.';
+  showStatus('ALL SENT');
+  setTimeout(closeSendAllModal, 2000);
+}
+
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+// ================================================================
+// BANK UI
+// ================================================================
+
+function buildBankUI() {
+  const container = document.getElementById('bankContainer');
+  container.innerHTML = '';
+  for (let b = 0; b < 8; b++) {
+    const row = document.createElement('div');
+    row.style.cssText = 'display:flex;align-items:center;gap:4px;';
+    const bankLabel = document.createElement('span');
+    bankLabel.style.cssText = 'font-size:9px;color:var(--acid1);width:20px;flex-shrink:0;cursor:pointer;text-decoration:underline dotted;';
+    bankLabel.textContent = `${TD3_GROUP(b)}-${TD3_SECTION(b)}`;
+    bankLabel.title = `Click to select Group ${TD3_GROUP(b)} Section ${TD3_SECTION(b)}`;
+    bankLabel.onclick = () => selectPattern(b, 0);
+    row.appendChild(bankLabel);
+
+    const grid = document.createElement('div');
+    grid.className = 'bank-grid';
+    grid.style.flex = '1';
+
+    for (let p = 0; p < 8; p++) {
+      const btn = document.createElement('button');
+      btn.className = 'bank-btn';
+      btn.id = `bank-${b}-${p}`;
+      btn.textContent = p + 1;
+      btn.onclick = () => selectPattern(b, p);
+      grid.appendChild(btn);
+    }
+    row.appendChild(grid);
+    container.appendChild(row);
+  }
+  updateBankUI();
+}
+
+function updateBankUI() {
+  for (let b = 0; b < 8; b++) {
+    for (let p = 0; p < 8; p++) {
+      const btn = document.getElementById(`bank-${b}-${p}`);
+      if (!btn) continue;
+      btn.className = 'bank-btn';
+      if (b === currentBank && p === currentPattern) btn.classList.add('active');
+      // Dot if has notes
+      const hasNotes = patterns[b][p].steps.some(s => s.active);
+      if (hasNotes) btn.classList.add('has-data');
+    }
+  }
+}
+
+function _selectPatternCore(b, p) {
+  console.log('[selectPattern] bank=' + b + ' pat=' + p);
+  currentBank = b;
+  currentPattern = p;
+  updateBankUI();
+  renderPattern();
+  updatePatternInfo();
+  buildStepBar();
+  buildStepButtons();
+  // Keep chain sidebar button label in sync
+  const chainBtn = document.getElementById('chainBankSelect');
+  if (chainBtn) chainBtn.textContent = `+ ADD  ${TD3_GROUP(b)}-${TD3_SECTION(b)}`;
+}
+
+function updatePatternInfo() {
+  const label = TD3_LABEL(currentBank, currentPattern);
+  document.getElementById('patternInfo').textContent = label;
+  document.getElementById('statusPattern').textContent = label;
+}
+
+// ================================================================
+// PIANO ROLL BUILD
+// ================================================================
+
+function buildPianoRoll() {
+  const keys = document.getElementById('pianoKeys');
+  const grid = document.getElementById('gridArea');
+  keys.innerHTML = '';
+  grid.innerHTML = '';
+
+  // Build from top (high notes) to bottom (low notes)
+  for (let n = NOTE_MAX; n >= NOTE_MIN; n--) {
+    const noteName = NOTES[n % 12];
+    const octave = Math.floor(n / 12) - 1;
+    const isBlack = noteName.includes('#');
+    const isRoot = noteName === 'C';
+
+    // Key
+    const key = document.createElement('div');
+    key.className = `piano-key ${isBlack ? 'black' : 'white'}${isRoot ? ' root' : ''}`;
+    key.dataset.note = n;
+    key.textContent = isRoot ? `C${octave}` : (isBlack ? '' : noteName);
+    key.addEventListener('click', () => previewNote(n));
+    key.addEventListener('mouseenter', () => {
+      document.getElementById('statusNote').textContent = `${noteName}${octave} (${n})`;
+    });
+    keys.appendChild(key);
+
+    // Grid row
+    const row = document.createElement('div');
+    row.className = `grid-row${isBlack ? ' black-row' : ''}${isRoot ? ' root-row' : ''}`;
+    row.dataset.note = n;
+
+    for (let s = 0; s < 16; s++) {
+      const cell = document.createElement('div');
+      cell.className = `grid-cell${s % 4 === 0 ? ' beat-1' : ''}`;
+      cell.dataset.step = s;
+      cell.dataset.note = n;
+      cell.addEventListener('mousedown', (e) => onGridMouseDown(e, n, s));
+      cell.addEventListener('mouseenter', (e) => onGridMouseEnter(e, n, s));
+      row.appendChild(cell);
+    }
+    grid.appendChild(row);
+  }
+
+  document.addEventListener('mouseup', () => { isDrawing = false; });
+}
+
+let isDrawing = false;
+
+function onGridMouseDown(e, note, step) {
+  e.preventDefault();
+  if (e.button === 2) {
+    // Right click context menu on existing note
+    const pat = getCurrentPattern();
+    const existing = pat.steps[step];
+    if (existing && existing.active && existing.note === note) {
+      ctxTargetNote = { step, note };
+      showCtxMenu(e.clientX, e.clientY);
+    }
+    return;
+  }
+  isDrawing = true;
+  applyTool(note, step);
+}
+
+function onGridMouseEnter(e, note, step) {
+  if (!isDrawing) return;
+  if (activeTool === 'pencil' || activeTool === 'erase') {
+    applyTool(note, step);
+  }
+}
+
+function applyTool(note, step) {
+  const pat = getCurrentPattern();
+  if (step >= pat.length) return;
+  const s = pat.steps[step];
+
+  if (activeTool === 'pencil') {
+    // If clicking same note & step, toggle off
+    if (s.active && s.note === note) {
+      s.active = false;
+    } else {
+      s.active = true;
+      s.note = note;
+    }
+  } else if (activeTool === 'erase') {
+    if (s.note === note) s.active = false;
+  } else if (activeTool === 'accent') {
+    if (s.active && s.note === note) s.accent = !s.accent;
+  } else if (activeTool === 'slide') {
+    if (s.active && s.note === note) s.slide = !s.slide;
+  }
+
+  renderPattern();
+  updateNoteCount();
+  updateBankUI();
+  document.getElementById('statusStep').textContent = step + 1;
+}
+
+// previewNote defined below with synth fallback
+
+// ================================================================
+// RENDER PATTERN
+// ================================================================
+
+function renderPattern() {
+  const pat = getCurrentPattern();
+  // Remove all existing note blocks
+  document.querySelectorAll('.note-block').forEach(el => el.remove());
+
+  const gridArea = document.getElementById('gridArea');
+  const rows = gridArea.querySelectorAll('.grid-row');
+  const totalRows = NOTE_MAX - NOTE_MIN + 1;
+
+  for (let s = 0; s < 16; s++) {
+    const step = pat.steps[s];
+    if (!step.active) continue;
+
+    const note = step.note;
+    if (note < NOTE_MIN || note > NOTE_MAX) continue;
+
+    const rowIdx = NOTE_MAX - note; // top = high note
+    const row = rows[rowIdx];
+    if (!row) continue;
+
+    const cellWidth = row.offsetWidth / 16 || 40;
+    const block = document.createElement('div');
+    block.className = `note-block${step.accent ? ' accent' : ''}${step.slide ? ' slide' : ''}`;
+    block.style.left = `${(s / 16) * 100}%`;
+    block.style.width = `calc(${(1 / 16) * 100}% - 2px)`;
+    block.dataset.step = s;
+    block.dataset.note = note;
+
+    let label = '';
+    if (step.accent) label += 'A';
+    if (step.slide) label += '~';
+    block.textContent = label || (s + 1);
+
+    block.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      ctxTargetNote = { step: s, note };
+      showCtxMenu(e.clientX, e.clientY);
+    });
+    block.addEventListener('mousedown', (e) => {
+      if (e.button === 0) {
+        e.stopPropagation();
+        applyTool(note, s);
+      }
+    });
+
+    row.appendChild(block);
+  }
+
+  // Highlight active step bar
+  updateStepBar();
+  updateStepButtonState();
+}
+
+function buildStepBar() {
+  const bar = document.getElementById('stepBar');
+  bar.innerHTML = '';
+  for (let s = 0; s < 16; s++) {
+    const d = document.createElement('div');
+    d.className = `step-num${s % 4 === 0 ? ' beat' : ''}`;
+    d.id = `stepnum-${s}`;
+    d.textContent = s + 1;
+    bar.appendChild(d);
+  }
+}
+
+function updateStepBar() {
+  const pat = getCurrentPattern();
+  for (let s = 0; s < 16; s++) {
+    const el = document.getElementById(`stepnum-${s}`);
+    if (!el) continue;
+    el.className = `step-num${s % 4 === 0 ? ' beat' : ''}${s >= pat.length ? ' ' : ''}`;
+    if (s === playingStep) el.classList.add('playing');
+    // Dim out of range steps
+    el.style.opacity = s < pat.length ? '1' : '0.3';
+  }
+}
+
+// ================================================================
+// STEP SEQUENCER VIEW
+// ================================================================
+
+function buildStepButtons() {
+  const container = document.getElementById('stepButtons');
+  container.innerHTML = '';
+  for (let s = 0; s < 16; s++) {
+    const cell = document.createElement('div');
+    cell.className = 'step-cell';
+    cell.id = `stepcell-${s}`;
+    cell.dataset.step = s;
+    const note = getCurrentPattern().steps[s];
+    const noteName = note.active ? noteToName(note.note) : '--';
+    cell.innerHTML = `<span style="font-size:8px;color:var(--dim)">${s + 1}</span><span>${noteName}</span>`;
+    cell.addEventListener('click', () => toggleStep(s));
+    cell.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      ctxTargetNote = { step: s, note: getCurrentPattern().steps[s].note };
+      showCtxMenu(e.clientX, e.clientY);
+    });
+    container.appendChild(cell);
+  }
+  updateStepButtonState();
+}
+
+function updateStepButtonState() {
+  const pat = getCurrentPattern();
+  for (let s = 0; s < 16; s++) {
+    const cell = document.getElementById(`stepcell-${s}`);
+    if (!cell) continue;
+    const step = pat.steps[s];
+    cell.className = 'step-cell';
+    if (step.active) cell.classList.add('active');
+    if (step.accent) cell.classList.add('accent-on');
+    if (step.slide) cell.classList.add('slide-on');
+    if (s >= pat.length) cell.style.opacity = '0.3';
+    else cell.style.opacity = '';
+    if (s === playingStep) cell.classList.add('playing-step');
+    const noteName = step.active ? noteToName(step.note) : '--';
+    cell.innerHTML = `<span style="font-size:8px;color:var(--dim)">${s + 1}</span><span>${noteName}</span>`;
+  }
+}
+
+function toggleStep(s) {
+  const pat = getCurrentPattern();
+  pat.steps[s].active = !pat.steps[s].active;
+  renderPattern();
+  buildStepButtons();
+  updateNoteCount();
+  updateBankUI();
+}
+
+// ================================================================
+// TOOL MANAGEMENT
+// ================================================================
+
+function setTool(tool) {
+  activeTool = tool;
+  ['pencil', 'erase', 'accent', 'slide'].forEach(t => {
+    const el = document.getElementById(`tool${t.charAt(0).toUpperCase() + t.slice(1)}`);
+    if (el) el.classList.toggle('active', t === tool);
+  });
+}
+
+function togglePianoRoll() {
+  pianoRollView = true;
+  document.getElementById('pianoRollWrap').style.display = '';
+  document.getElementById('stepSeqArea').style.display = 'none';
+  document.getElementById('showPianoBtn').classList.add('active');
+  document.getElementById('showStepsBtn').classList.remove('active');
+}
+
+function toggleStepView() {
+  pianoRollView = false;
+  document.getElementById('pianoRollWrap').style.display = 'none';
+  document.getElementById('stepSeqArea').style.display = '';
+  document.getElementById('showPianoBtn').classList.remove('active');
+  document.getElementById('showStepsBtn').classList.add('active');
+  buildStepButtons();
+}
+
+// ================================================================
+// PATTERN LENGTH
+// ================================================================
+
+function setLength(len) {
+  const pat = getCurrentPattern();
+  pat.length = len;
+  document.querySelectorAll('.length-btn').forEach(b => {
+    b.classList.toggle('active', parseInt(b.textContent) === len);
+  });
+  renderPattern();
+  updateStepBar();
+}
+
+// ================================================================
+// PATTERN OPERATIONS
+// ================================================================
+
+function shiftPattern(dir) {
+  const pat = getCurrentPattern();
+  const len = pat.length;
+  const active = pat.steps.slice(0, len);
+  if (dir === -1) {
+    pat.steps = [...active.slice(1), active[0], ...pat.steps.slice(len)];
+  } else {
+    pat.steps = [active[active.length - 1], ...active.slice(0, -1), ...pat.steps.slice(len)];
+  }
+  renderPattern();
+  buildStepButtons();
+}
+
+function reversePattern() {
+  const pat = getCurrentPattern();
+  const active = pat.steps.slice(0, pat.length).reverse();
+  pat.steps = [...active, ...pat.steps.slice(pat.length)];
+  renderPattern();
+  buildStepButtons();
+}
+
+function transposePattern(semitones) {
+  const pat = getCurrentPattern();
+  pat.steps.forEach(s => {
+    if (s.active) {
+      s.note = Math.max(NOTE_MIN, Math.min(NOTE_MAX, s.note + semitones));
+    }
+  });
+  renderPattern();
+  buildStepButtons();
+}
+
+function copyPattern() {
+  clipboard = JSON.parse(JSON.stringify(getCurrentPattern()));
+  showStatus('COPIED');
+}
+
+function pastePattern() {
+  if (!clipboard) { showStatus('NOTHING TO PASTE', true); return; }
+  patterns[currentBank][currentPattern] = JSON.parse(JSON.stringify(clipboard));
+  renderPattern();
+  buildStepButtons();
+  updateBankUI();
+  showStatus('PASTED');
+}
+
+function clearPattern() {
+  patterns[currentBank][currentPattern] = createEmptyPattern();
+  renderPattern();
+  buildStepButtons();
+  updateBankUI();
+  updateNoteCount();
+}
+
+// ================================================================
+// GENERATIVE PATTERNS
+// ================================================================
+
+function generatePattern(bankIdx = currentBank, patIdx = currentPattern) {
+  const style = document.getElementById('genStyle').value;
+
+  // Classic mode uses the historical pattern database directly
+  if (style === 'classic') {
+    const classicSteps = generateClassicPattern(bankIdx, patIdx);
+    if (classicSteps) {
+      const pat = patterns[bankIdx][patIdx];
+      pat.length = 16;
+      for (let i = 0; i < 16; i++) {
+        pat.steps[i] = classicSteps[i] || {note:36, active:false, accent:false, slide:false};
+      }
+      if (bankIdx === currentBank && patIdx === currentPattern) {
+        renderPattern(); buildStepButtons(); updateBankUI(); updateNoteCount();
+        const bankName = BANK_NAMES[bankIdx];
+        showStatus(`CLASSIC ${TD3_LABEL(bankIdx, patIdx)} — ${classicStyleName(bankIdx)}`);
+      } else { updateBankUI(); }
+      return;
+    }
+  }
+  const keyName = document.getElementById('genKey').value;
+  const scaleName = document.getElementById('genScale').value;
+  const density = parseInt(document.getElementById('genDensity').value);
+  const chaos = parseInt(document.getElementById('genChaos').value);
+  const octaveRange = document.getElementById('genOctave').value;
+
+  const keyRoot = NOTES.indexOf(keyName);
+  const scaleIntervals = SCALES[scaleName];
+  const pat = patterns[bankIdx][patIdx];
+  pat.length = 16;
+
+  // Build available notes across the TD-3 range (MIDI 24-60 = C1-C4)
+  // Octave ranges map to MIDI octave numbers (C1=octave1, C2=octave2, etc.)
+  let availableNotes = [];
+  let octMin = 2, octMax = 3;
+  if (octaveRange === '1') { octMin = 1; octMax = 2; }  // C1-C2 (deep sub)
+  if (octaveRange === '2') { octMin = 2; octMax = 3; }  // C2-C3 (standard bass)
+  if (octaveRange === '3') { octMin = 3; octMax = 4; }  // C3-C4 (upper bass/lead)
+  if (octaveRange === '4') { octMin = 1; octMax = 4; }  // Full range
+
+  for (let oct = octMin; oct <= octMax; oct++) {
+    for (const interval of scaleIntervals) {
+      // MIDI note: oct*12 = C of that octave (C1=12, C2=24, C3=36, C4=48)
+      // We want C2=36, so octave 2 base = 2*12+12 = 36. Formula: (oct+1)*12
+      const n = (oct + 1) * 12 + keyRoot + interval;
+      if (n >= 24 && n <= 60) availableNotes.push(n); // TD-3 range C1-C4
+    }
+  }
+  // Deduplicate and sort
+  availableNotes = [...new Set(availableNotes)].sort((a, b) => a - b);
+  if (availableNotes.length === 0) availableNotes = [36, 39, 43, 48]; // C2 minor chord // fallback
+
+  // Style-specific generator
+  const gen = GENERATORS[style] || GENERATORS.acid;
+  const result = gen({ availableNotes, density, chaos, keyRoot, scaleIntervals });
+
+  for (let i = 0; i < 16; i++) {
+    pat.steps[i] = result[i] || { note: availableNotes[0], active: false, accent: false, slide: false };
+  }
+
+  if (bankIdx === currentBank && patIdx === currentPattern) {
+    renderPattern();
+    buildStepButtons();
+    updateBankUI();
+    updateNoteCount();
+    showStatus('GENERATED');
+  } else {
+    updateBankUI();
+  }
+}
+
+function generateAllPatterns() {
+  const style = document.getElementById('genStyle').value;
+  if (style === 'classic') {
+    generateAllClassicBanks();
+    return;
+  }
+  for (let b = 0; b < 8; b++) {
+    for (let p = 0; p < 8; p++) {
+      generatePattern(b, p);
+    }
+  }
+  renderPattern();
+  buildStepButtons();
+  updateBankUI();
+  updateNoteCount();
+  showStatus('ALL 64 PATTERNS GENERATED');
+}
+
+function mutatePattern() {
+  const pat = getCurrentPattern();
+  const chaosLevel = parseInt(document.getElementById('genChaos').value) / 10;
+
+  pat.steps.forEach((step) => {
+    if (Math.random() < chaosLevel * 0.3) {
+      step.active = !step.active;
+    }
+    if (step.active && Math.random() < chaosLevel * 0.4) {
+      step.note = clampNote(step.note + (Math.random() < 0.5 ? 1 : -1) * (Math.floor(Math.random() * 3) + 1));
+    }
+    if (step.active && Math.random() < chaosLevel * 0.15) {
+      step.accent = !step.accent;
+    }
+    if (step.active && Math.random() < chaosLevel * 0.1) {
+      step.slide = !step.slide;
+    }
+  });
+
+  renderPattern();
+  buildStepButtons();
+  updateBankUI();
+  updateNoteCount();
+  showStatus('MUTATED');
+}
+
+// ================================================================
+// CLASSIC TB-303 PATTERNS
+// One style per Group-Section (8 styles × 8 variations = 64 patterns)
+//   I-A  (bankIdx 0): ACID RAIN
+//   I-B  (bankIdx 1): MENTASM
+//   II-A (bankIdx 2): BLUE MONDAY
+//   II-B (bankIdx 3): VOODOO RAY
+//   III-A(bankIdx 4): STRINGS OF LIFE
+//   III-B(bankIdx 5): THE BELLS
+//   IV-A (bankIdx 6): WINDOWLICKER
+//   IV-B (bankIdx 7): PLANET ROCK
+// Each group-section gets 8 pattern variations (transpositions + shifts)
+// ================================================================
+
+function CS(note, accent=false, slide=false) { return {note:Math.max(24,Math.min(60,note)), active:true, accent, slide}; }
+function CR() { return {note:36, active:false, accent:false, slide:false}; }
+
+// 8 root patterns in C (MIDI notes 24-60)
+const CLASSIC_ROOTS = [
+  // 0: ACID RAIN — Phuture / Josh Wink style, dense 16th-note minor pentatonic
+  { name:'ACID RAIN', steps:[
+    CS(36,true,false),  CS(36,false,true),  CS(39,false,false), CS(43,false,true),
+    CS(48,true,false),  CS(43,false,false), CS(39,false,true),  CS(36,false,false),
+    CS(36,true,false),  CS(43,false,true),  CS(48,false,false), CS(51,true,true),
+    CS(48,false,false), CS(43,false,true),  CS(39,false,false), CS(36,true,false),
+  ]},
+  // 1: MENTASM — Joey Beltram / Lil Louis, one-note with octave stabs
+  { name:'MENTASM', steps:[
+    CS(36,true,false),  CS(36,false,true),  CR(),               CS(36,false,false),
+    CS(48,true,false),  CR(),               CS(36,false,true),  CS(36,false,false),
+    CR(),               CS(36,true,false),  CS(36,false,true),  CR(),
+    CS(48,true,false),  CS(48,false,true),  CR(),               CS(36,false,false),
+  ]},
+  // 2: BLUE MONDAY — New Order / early acid house, chromatic run
+  { name:'BLUE MONDAY', steps:[
+    CS(48,true,false),  CS(47,false,true),  CS(46,false,false), CS(45,false,true),
+    CS(43,false,false), CS(43,true,false),  CS(41,false,true),  CS(39,false,false),
+    CS(36,true,false),  CS(36,false,true),  CS(39,false,false), CS(41,true,false),
+    CS(43,false,true),  CS(45,false,false), CS(47,false,true),  CS(48,true,false),
+  ]},
+  // 3: VOODOO RAY — A Guy Called Gerald / 808 State, syncopated with rests
+  { name:'VOODOO RAY', steps:[
+    CS(36,true,false),  CR(),               CS(43,false,true),  CR(),
+    CS(36,true,false),  CS(39,false,false), CR(),               CS(43,false,true),
+    CS(36,true,false),  CR(),               CS(48,false,false), CR(),
+    CS(43,true,true),   CR(),               CS(39,false,false), CS(36,false,true),
+  ]},
+  // 4: STRINGS OF LIFE — Derrick May, melodic minor Detroit feel
+  { name:'STRINGS OF LIFE', steps:[
+    CS(36,true,false),  CS(39,false,true),  CS(43,false,false), CS(46,false,true),
+    CS(48,true,false),  CS(46,false,false), CS(43,false,true),  CS(39,false,false),
+    CS(36,true,true),   CS(34,false,false), CS(36,false,true),  CS(39,true,false),
+    CS(43,false,true),  CS(48,false,false), CS(43,false,true),  CS(36,true,false),
+  ]},
+  // 5: THE BELLS — Jeff Mills / UR, sparse hard techno
+  { name:'THE BELLS', steps:[
+    CS(36,true,false),  CR(),               CR(),               CS(36,false,true),
+    CR(),               CS(43,true,false),  CR(),               CS(43,false,true),
+    CS(48,true,false),  CR(),               CR(),               CS(36,false,false),
+    CR(),               CS(48,true,true),   CR(),               CS(36,false,false),
+  ]},
+  // 6: WINDOWLICKER — Aphex Twin / Plastikman, glitch acid irregular
+  { name:'WINDOWLICKER', steps:[
+    CS(36,true,false),  CS(39,false,true),  CR(),               CS(43,false,false),
+    CS(36,true,true),   CR(),               CS(48,false,false), CS(36,false,true),
+    CR(),               CS(39,true,false),  CS(43,false,true),  CR(),
+    CS(36,false,false), CS(51,true,false),  CR(),               CS(48,false,true),
+  ]},
+  // 7: PLANET ROCK — Kraftwerk / Afrika Bambaataa, robotic electro
+  { name:'PLANET ROCK', steps:[
+    CS(36,true,false),  CS(36,false,false), CR(),               CS(36,false,true),
+    CS(43,true,false),  CS(43,false,false), CR(),               CS(36,false,false),
+    CS(36,true,false),  CR(),               CS(48,false,false), CR(),
+    CS(43,true,false),  CS(43,false,true),  CS(36,false,false), CR(),
+  ]},
+];
+
+// Map bankIdx → root style index (one style per group-section)
+const CLASSIC_BANK_STYLE = [0, 1, 2, 3, 4, 5, 6, 7]; // I-A=Acid Rain, I-B=Mentasm, etc.
+
+// 8 variations per style: different transpositions and rhythmic shifts
+// patIdx 0-7 → variation
+function getClassicVariation(styleIdx, patIdx, keyOffset) {
+  const root = CLASSIC_ROOTS[styleIdx];
+  if (!root) return null;
+
+  function tr(steps, semitones) {
+    return steps.map(s => s.active
+      ? {...s, note: Math.max(24, Math.min(60, s.note + semitones))}
+      : {...s}
+    );
+  }
+  function shift(steps, n) {
+    return [...steps.slice(n), ...steps.slice(0, n)];
+  }
+
+  let base;
+  switch(patIdx) {
+    case 0: base = root.steps; break;               // root — as recorded
+    case 1: base = tr(root.steps, 7); break;        // +7 fifth up
+    case 2: base = tr(root.steps, -5); break;       // -5 fourth down
+    case 3: base = shift(root.steps, 2); break;     // shift 2 steps right
+    case 4: base = tr(root.steps, 5); break;        // +5 fourth up
+    case 5: base = shift(tr(root.steps, 7), 4); break;  // fifth + shift 4
+    case 6: base = tr(root.steps, -7); break;       // -7 fifth down
+    case 7: base = shift(tr(root.steps, 3), 6); break;  // minor third + shift 6
+  }
+
+  // Apply key offset (transpose root from C to selected key)
+  if (keyOffset !== 0) base = tr(base, keyOffset);
+
+  return base;
+}
+
+function generateClassicPattern(bankIdx, patIdx) {
+  const styleIdx = CLASSIC_BANK_STYLE[bankIdx];
+  const keyName = document.getElementById('genKey').value;
+  const keyOffset = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'].indexOf(keyName);
+  return getClassicVariation(styleIdx, patIdx, keyOffset > 0 ? keyOffset : 0);
+}
+
+function generateAllClassicBanks() {
+  for (let b = 0; b < 8; b++) {
+    for (let p = 0; p < 8; p++) {
+      const steps = generateClassicPattern(b, p);
+      if (!steps) continue;
+      const pat = patterns[b][p];
+      pat.length = 16;
+      for (let i = 0; i < 16; i++) {
+        pat.steps[i] = steps[i] || CR();
+      }
+    }
+  }
+  renderPattern();
+  buildStepButtons();
+  updateBankUI();
+  updateNoteCount();
+  showStatus('ALL 64 CLASSIC PATTERNS GENERATED');
+}
+
+// Style name for status display
+function classicStyleName(bankIdx) {
+  return CLASSIC_ROOTS[CLASSIC_BANK_STYLE[bankIdx]]?.name || '';
+}
+
+
+
+// ================================================================
+// DARK CLASSICS — Second Classic Bank Set
+// Big beat / dark acid / late 90s rave era inspiration:
+//   I-A  (bankIdx 0): DA FUNK        — Daft Punk deep dirty 303
+//   I-B  (bankIdx 1): HIGHER STATE   — Josh Wink frantic acid
+//   II-A (bankIdx 2): BLOCK ROCKIN   — Chemical Brothers heavy riff
+//   II-B (bankIdx 3): PRAISE YOU     — Fatboy Slim funky 303 groove
+//   III-A(bankIdx 4): TRIP LIKE I DO — Crystal Method driving techno
+//   III-B(bankIdx 5): BORN SLIPPY    — Underworld hypnotic pulse
+//   IV-A (bankIdx 6): SMACK MY BITCH — Prodigy / Fluke dark rave acid
+//   IV-B (bankIdx 7): INNER CITY     — Kevin Saunderson deep Detroit
+// ================================================================
+
+const DARK_CLASSIC_ROOTS = [
+  // 0: DA FUNK — Daft Punk, deep funky 303, detuned dark minor
+  // Heavy on root and flat-7, syncopated, slides on every other note
+  { name:'DA FUNK', steps:[
+    CS(36,true,true),   CS(36,false,true),  CS(34,false,false), CS(36,false,true),
+    CS(41,true,false),  CS(41,false,true),  CS(39,false,false), CR(),
+    CS(36,true,true),   CS(36,false,true),  CS(34,false,false), CS(36,false,false),
+    CS(39,true,false),  CS(41,false,true),  CS(39,false,false), CS(36,false,true),
+  ]},
+  // 1: HIGHER STATE — Josh Wink, relentless frantic acid, high accent density
+  // Very fast chromatic movement, lots of slides, nearly all notes active
+  { name:'HIGHER STATE', steps:[
+    CS(36,true,false),  CS(37,false,true),  CS(36,false,false), CS(38,true,true),
+    CS(36,false,true),  CS(39,true,false),  CS(38,false,true),  CS(36,false,false),
+    CS(36,true,true),   CS(37,false,true),  CS(38,false,false), CS(36,true,true),
+    CS(39,false,true),  CS(38,false,false), CS(36,false,true),  CS(36,true,false),
+  ]},
+  // 2: BLOCK ROCKIN — Chemical Brothers, heavy rocky 303 riff, fifth-based
+  // Driving quarter-note feel with syncopated fills, aggressive accents
+  { name:'BLOCK ROCKIN', steps:[
+    CS(36,true,false),  CS(36,false,false), CS(36,false,true),  CR(),
+    CS(43,true,false),  CS(43,false,true),  CR(),               CS(36,false,false),
+    CS(36,true,false),  CS(36,false,true),  CS(41,false,false), CS(43,false,true),
+    CS(48,true,false),  CR(),               CS(43,false,true),  CS(36,false,false),
+  ]},
+  // 3: PRAISE YOU — Fatboy Slim, funky bouncy 303, major-ish feel
+  // Looser groove, staccato hits, upbeat energy with space
+  { name:'PRAISE YOU', steps:[
+    CS(36,true,false),  CR(),               CS(40,false,false), CS(36,false,true),
+    CR(),               CS(43,true,false),  CR(),               CS(40,false,true),
+    CS(36,true,false),  CS(36,false,false), CR(),               CS(38,false,true),
+    CS(40,true,false),  CR(),               CS(43,false,false), CS(36,false,true),
+  ]},
+  // 4: TRIP LIKE I DO — Crystal Method, hard driving techno acid
+  // Machine-tight, relentless, heavy distortion feel — dense with power accents
+  { name:'TRIP LIKE I DO', steps:[
+    CS(36,true,true),   CS(36,false,true),  CS(36,false,false), CS(39,false,true),
+    CS(36,true,true),   CS(36,false,false), CS(43,false,true),  CS(36,false,false),
+    CS(36,true,true),   CS(36,false,true),  CS(36,false,false), CS(43,false,true),
+    CS(48,true,true),   CS(43,false,true),  CS(39,false,false), CS(36,true,false),
+  ]},
+  // 5: BORN SLIPPY — Underworld, hypnotic repetitive pulse, minimal movement
+  // Single note with octave breaks, builds slowly, trance-like
+  { name:'BORN SLIPPY', steps:[
+    CS(36,true,false),  CS(36,false,false), CS(36,false,true),  CS(36,false,false),
+    CS(36,true,false),  CS(36,false,false), CS(48,false,true),  CS(36,false,false),
+    CS(36,true,true),   CS(36,false,false), CS(36,false,true),  CS(36,false,false),
+    CS(48,true,false),  CS(48,false,true),  CS(36,false,false), CS(36,false,true),
+  ]},
+  // 6: SMACK MY BITCH — Prodigy / Fluke dark rave acid
+  // Hard and aggressive, heavy rests, shock accents, chromatic nastiness
+  { name:'SMACK MY BITCH', steps:[
+    CS(36,true,true),   CR(),               CR(),               CS(36,false,true),
+    CS(34,true,false),  CR(),               CS(36,false,true),  CR(),
+    CS(36,true,true),   CS(37,false,true),  CR(),               CS(36,false,false),
+    CR(),               CS(34,true,true),   CS(36,false,true),  CR(),
+  ]},
+  // 7: INNER CITY — Kevin Saunderson, deep Detroit soulful 303
+  // Warm, musical, minor-7th chord tones, smooth slides throughout
+  { name:'INNER CITY', steps:[
+    CS(36,true,false),  CS(39,false,true),  CS(43,false,false), CS(46,false,true),
+    CS(43,true,false),  CS(39,false,true),  CS(36,false,false), CS(34,false,true),
+    CS(36,true,false),  CS(39,false,false), CS(43,false,true),  CS(48,true,false),
+    CS(46,false,true),  CS(43,false,false), CS(39,false,true),  CS(36,true,false),
+  ]},
+];
+
+// Same variation scheme as classic set
+function getDarkVariation(styleIdx, patIdx, keyOffset) {
+  const root = DARK_CLASSIC_ROOTS[styleIdx];
+  if (!root) return null;
+
+  function tr(steps, semitones) {
+    return steps.map(s => s.active
+      ? {...s, note: Math.max(24, Math.min(60, s.note + semitones))}
+      : {...s}
+    );
+  }
+  function shift(steps, n) {
+    return [...steps.slice(n), ...steps.slice(0, n)];
+  }
+
+  let base;
+  switch(patIdx) {
+    case 0: base = root.steps; break;
+    case 1: base = tr(root.steps, 7); break;
+    case 2: base = tr(root.steps, -5); break;
+    case 3: base = shift(root.steps, 2); break;
+    case 4: base = tr(root.steps, 5); break;
+    case 5: base = shift(tr(root.steps, 7), 4); break;
+    case 6: base = tr(root.steps, -7); break;
+    case 7: base = shift(tr(root.steps, 3), 6); break;
+  }
+
+  if (keyOffset !== 0) base = tr(base, keyOffset);
+  return base;
+}
+
+function generateDarkClassicPattern(bankIdx, patIdx) {
+  const keyName = document.getElementById('genKey').value;
+  const keyOffset = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'].indexOf(keyName);
+  return getDarkVariation(bankIdx, patIdx, keyOffset > 0 ? keyOffset : 0);
+}
+
+function generateAllDarkClassicBanks() {
+  for (let b = 0; b < 8; b++) {
+    for (let p = 0; p < 8; p++) {
+      const steps = generateDarkClassicPattern(b, p);
+      if (!steps) continue;
+      const pat = patterns[b][p];
+      pat.length = 16;
+      for (let i = 0; i < 16; i++) {
+        pat.steps[i] = steps[i] || CR();
+      }
+    }
+  }
+  renderPattern();
+  buildStepButtons();
+  updateBankUI();
+  updateNoteCount();
+  showStatus('ALL 64 DARK CLASSICS GENERATED');
+}
+
+function darkClassicStyleName(bankIdx) {
+  return DARK_CLASSIC_ROOTS[bankIdx]?.name || '';
+}
+
+
+const GENERATORS = {
+
+  // ── ACID ────────────────────────────────────────────────────────
+  // Classic 303 acid: dense, chromatic movement, lots of slides,
+  // guaranteed hits on beats 1+9, strong syncopation in between.
+  acid: ({ availableNotes, density, chaos }) => {
+    const steps = [];
+    // Guarantee a root note at the start
+    let lastNote = availableNotes[0]; // root of the key
+
+    // Groove skeleton: certain steps always active, rest probabilistic
+    // 303 acid feel: heavy on 1,3,5,7,9,11 with syncopation
+    const skeleton = [1,0,1,0,1,0,1,0, 1,0,1,0,1,0,1,0]; // base pulse
+    const densityPct = 0.5 + (density / 10) * 0.45; // 0.5 to 0.95
+
+    for (let i = 0; i < 16; i++) {
+      // Steps on the skeleton always active; others probabilistic
+      const active = skeleton[i] === 1 || Math.random() < densityPct;
+      const slide  = active && Math.random() < 0.25 + chaos * 0.05;
+      const accent = active && (i % 4 === 0 || Math.random() < 0.15 + chaos * 0.03);
+
+      // Note movement: acid uses chromatic steps + octave jumps
+      if (Math.random() < 0.35) {
+        // Jump to any scale note
+        lastNote = availableNotes[Math.floor(Math.random() * availableNotes.length)];
+      } else if (Math.random() < 0.5) {
+        // Chromatic step ±1-3 semitones, clamped to scale
+        const delta = (Math.random() < 0.5 ? 1 : -1) * (Math.floor(Math.random() * 3) + 1);
+        const target = clampNote(lastNote + delta);
+        lastNote = availableNotes.reduce((p, c) => Math.abs(c - target) < Math.abs(p - target) ? c : p);
+      } else {
+        // Octave jump
+        const jumped = clampNote(lastNote + (Math.random() < 0.5 ? 12 : -12));
+        lastNote = availableNotes.reduce((p, c) => Math.abs(c - jumped) < Math.abs(p - jumped) ? c : p);
+      }
+
+      steps.push({ note: lastNote, active, accent, slide });
+    }
+    // Always force step 0 on with root note accented
+    steps[0] = { note: availableNotes[0], active: true, accent: true, slide: false };
+    return steps;
+  },
+
+  // ── ELECTRO ──────────────────────────────────────────────────────
+  // Tight electro groove: syncopated, locked to 16th grid,
+  // root+fifth emphasis, punchy with scattered fills
+  electro: ({ availableNotes, density, chaos }) => {
+    const steps = [];
+    // Classic electro groove template (1=strong hit, 2=fill)
+    const groove = [1,0,0,2, 0,0,1,0, 0,2,0,0, 1,0,0,2];
+    const root   = availableNotes[0];
+    const fifth  = availableNotes.find(n => n - root === 7 || n - root === 19) || availableNotes[2] || root;
+    const densityPct = 0.4 + (density / 10) * 0.5;
+
+    for (let i = 0; i < 16; i++) {
+      const active = groove[i] === 1 || (groove[i] === 2 && Math.random() < densityPct) ||
+                     (groove[i] === 0 && Math.random() < densityPct * 0.3 * (chaos / 10));
+      const accent = groove[i] === 1 || (i === 0);
+      const slide  = active && Math.random() < 0.1 + chaos * 0.04;
+
+      // Electro: mostly root and fifth, occasional other scale tones
+      let note;
+      if (groove[i] === 1) {
+        note = root;
+      } else if (Math.random() < 0.4) {
+        note = fifth;
+      } else {
+        note = availableNotes[Math.floor(Math.random() * Math.min(4, availableNotes.length))];
+      }
+      steps.push({ note, active, accent, slide });
+    }
+    steps[0].active = true; steps[0].accent = true;
+    return steps;
+  },
+
+  // ── TECHNO ────────────────────────────────────────────────────────
+  // Industrial techno: 16th-note machine feel, mostly root/octave,
+  // dense with rhythmic variation
+  techno: ({ availableNotes, density, chaos }) => {
+    const steps = [];
+    const root  = availableNotes[0];
+    const oct   = availableNotes.find(n => n - root === 12) || availableNotes[Math.floor(availableNotes.length * 0.6)];
+    const densityPct = 0.6 + (density / 10) * 0.35;
+
+    for (let i = 0; i < 16; i++) {
+      const active = i % 2 === 0 || Math.random() < densityPct;
+      const accent = i % 4 === 0 || (i % 4 === 2 && Math.random() < 0.4);
+      const slide  = active && Math.random() < 0.08 + chaos * 0.04;
+
+      // Techno: root/octave most of time, rare scale tones
+      let note;
+      const r = Math.random();
+      if (r < 0.5) note = root;
+      else if (r < 0.75) note = oct;
+      else note = availableNotes[Math.floor(Math.random() * availableNotes.length)];
+
+      steps.push({ note, active, accent, slide });
+    }
+    steps[0].active = true; steps[0].accent = true;
+    steps[8].active = true;
+    return steps;
+  },
+
+  // ── MINIMAL ───────────────────────────────────────────────────────
+  // Sparse but deliberate: every note counts, long rests,
+  // occasional bursts
+  minimal: ({ availableNotes, density }) => {
+    const steps = [];
+    const root  = availableNotes[0];
+    const densityPct = 0.2 + (density / 10) * 0.45;
+
+    for (let i = 0; i < 16; i++) {
+      // Beats 1 and 9 always on; occasional others
+      const active = i === 0 || i === 8 || Math.random() < densityPct;
+      const slide  = active && (i % 4 === 3);
+      const accent = i === 0 || i === 8;
+      const note   = active
+        ? availableNotes[Math.floor(Math.random() * Math.min(3, availableNotes.length))]
+        : root;
+      steps.push({ note, active, accent, slide });
+    }
+    steps[0].active = true;
+    return steps;
+  },
+
+  // ── RANDOM ────────────────────────────────────────────────────────
+  random: ({ availableNotes, density }) => {
+    const steps = [];
+    const densityPct = 0.4 + (density / 10) * 0.55;
+    for (let i = 0; i < 16; i++) {
+      const active = Math.random() < densityPct;
+      const accent = active && Math.random() < 0.25;
+      const slide  = active && Math.random() < 0.2;
+      const note   = availableNotes[Math.floor(Math.random() * availableNotes.length)];
+      steps.push({ note, active, accent, slide });
+    }
+    steps[0].active = true;
+    return steps;
+  },
+};
+
+function clampNote(n) {
+  // Clamp to TD-3 sequencer range C1-C4 (MIDI 24-60)
+  return Math.max(24, Math.min(60, n));
+}
+
+function nearest(target, arr) {
+  return arr.reduce((prev, curr) =>
+    Math.abs(curr - target) < Math.abs(prev - target) ? curr : prev
+  );
+}
+
+// ================================================================
+// CONTEXT MENU
+// ================================================================
+
+function showCtxMenu(x, y) {
+  const menu = document.getElementById('ctxMenu');
+  menu.style.left = x + 'px';
+  menu.style.top = y + 'px';
+  menu.classList.add('show');
+  document.addEventListener('mousedown', closeCtxOnClickOutside);
+}
+
+function closeCtxOnClickOutside(e) {
+  if (!document.getElementById('ctxMenu').contains(e.target)) {
+    closeCtxMenu();
+    document.removeEventListener('mousedown', closeCtxOnClickOutside);
+  }
+}
+
+function closeCtxMenu() { document.getElementById('ctxMenu').classList.remove('show'); }
+
+function ctxToggleAccent() {
+  if (!ctxTargetNote) return;
+  const step = getCurrentPattern().steps[ctxTargetNote.step];
+  if (step) step.accent = !step.accent;
+  renderPattern(); buildStepButtons();
+  closeCtxMenu();
+}
+
+function ctxToggleSlide() {
+  if (!ctxTargetNote) return;
+  const step = getCurrentPattern().steps[ctxTargetNote.step];
+  if (step) step.slide = !step.slide;
+  renderPattern(); buildStepButtons();
+  closeCtxMenu();
+}
+
+function ctxDeleteNote() {
+  if (!ctxTargetNote) return;
+  getCurrentPattern().steps[ctxTargetNote.step].active = false;
+  renderPattern(); buildStepButtons(); updateNoteCount(); updateBankUI();
+  closeCtxMenu();
+}
+
+// ================================================================
+// FILE I/O
+// ================================================================
+
+function exportProject() {
+  const data = {
+    version: '1.0',
+    appName: 'ACID-303',
+    timestamp: new Date().toISOString(),
+    patterns
+  };
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `td3-patterns-${Date.now()}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+  showStatus('EXPORTED');
+}
+
+function importProject() {
+  document.getElementById('importFile').click();
+}
+
+function handleImport(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = (ev) => {
+    try {
+      const data = JSON.parse(ev.target.result);
+      if (data.patterns) {
+        patterns = data.patterns;
+        updateBankUI();
+        renderPattern();
+        buildStepButtons();
+        updateNoteCount();
+        showStatus('IMPORTED');
+      }
+    } catch {
+      showStatus('IMPORT ERROR', true);
+    }
+  };
+  reader.readAsText(file);
+  e.target.value = '';
+}
+
+function resetAll() {
+  if (!confirm('Reset ALL 64 patterns? This cannot be undone.')) return;
+  initPatterns();
+  updateBankUI();
+  renderPattern();
+  buildStepButtons();
+  updateNoteCount();
+  showStatus('RESET');
+}
+
+// ================================================================
+// HELPERS
+// ================================================================
+
+function noteToName(n) {
+  const name = NOTES[n % 12];
+  const oct = Math.floor(n / 12) - 1;
+  return `${name}${oct}`;
+}
+
+function updateNoteCount() {
+  const count = getCurrentPattern().steps.filter(s => s.active).length;
+  document.getElementById('statusNoteCount').textContent = count;
+}
+
+let statusTimer = null;
+function showStatus(msg, isError = false) {
+  const el = document.getElementById('statusMsg');
+  el.textContent = msg;
+  el.className = `tag${isError ? ' red' : ''}`;
+  el.style.visibility = 'visible';
+  clearTimeout(statusTimer);
+  statusTimer = setTimeout(() => { el.style.visibility = 'hidden'; }, 3000);
+}
+
+// ================================================================
+// KEYBOARD SHORTCUTS
+// ================================================================
+
+document.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+  switch (e.key) {
+    case 'q': setTool('pencil'); break;
+    case 'w': setTool('erase'); break;
+    case 'e': setTool('accent'); break;
+    case 'r': setTool('slide'); break;
+    case 'g': generatePattern(); break;
+    case 'm': mutatePattern(); break;
+    case 'ArrowLeft':
+      if (currentPattern > 0) selectPattern(currentBank, currentPattern - 1);
+      else if (currentBank > 0) selectPattern(currentBank - 1, 7);
+      break;
+    case 'ArrowRight':
+      if (currentPattern < 7) selectPattern(currentBank, currentPattern + 1);
+      else if (currentBank < 7) selectPattern(currentBank + 1, 0);
+      break;
+    case 'ArrowUp':
+      if (currentBank > 0) selectPattern(currentBank - 1, currentPattern);
+      break;
+    case 'ArrowDown':
+      if (currentBank < 7) selectPattern(currentBank + 1, currentPattern);
+      break;
+    case 'c': if (e.ctrlKey || e.metaKey) { copyPattern(); e.preventDefault(); } break;
+    case 'v': if (e.ctrlKey || e.metaKey) { pastePattern(); e.preventDefault(); } break;
+  }
+});
+
+// Prevent context menu on grid
+document.getElementById('gridArea') && document.getElementById('gridArea').addEventListener('contextmenu', e => e.preventDefault());
+
+// ================================================================
+// CHAIN PLAYER
+// ================================================================
+// A chain is an ordered list of {bank, pattern} entries.
+// The player sends each pattern to the TD-3 via SysEx then waits
+// the correct number of bars before advancing.
+
+let chain = [];            // [{bank, pattern}, ...]
+let chainPos = -1;         // current playing index
+let chainPlaying = false;
+let chainTimer = null;
+let chainBeat = 0;         // for beat indicator
+let chainBeatTimer = null;
+let chainPingDir = 1;      // for ping-pong mode
+let chainCtxSlot = -1;     // for context menu
+
+// How many 16th-note steps in one bar
+const STEPS_PER_BAR = 16;
+
+function chainMsPerBar() {
+  const bpm = Math.max(40, Math.min(300, parseInt(document.getElementById('chainBpm').value) || 130));
+  // 4 beats per bar, each beat = 60000/bpm ms
+  return (60000 / bpm) * 4;
+}
+
+function chainMsPerBeat() {
+  const bpm = Math.max(40, Math.min(300, parseInt(document.getElementById('chainBpm').value) || 130));
+  return 60000 / bpm;
+}
+
+function chainBarsPerPat() {
+  return parseInt(document.getElementById('chainBarsPerPat').value) || 2;
+}
+
+function chainRepeatCount() {
+  return parseInt(document.getElementById('chainRepeat').value) || 1; // 0 = infinite
+}
+
+// ── Build the chain bar slots UI ──
+function renderChainBar() {
+  const el = document.getElementById('chainSlots');
+  el.innerHTML = '';
+  const MAX_DISPLAY = 32;
+  const display = chain.slice(0, MAX_DISPLAY);
+
+  display.forEach((entry, i) => {
+    const slot = document.createElement('div');
+    slot.className = `chain-slot filled${i === chainPos ? ' playing-chain' : ''}`;
+    slot.dataset.idx = i;
+    slot.innerHTML = `<span style="font-size:9px">${TD3_LABEL(entry.bank, entry.pattern)}</span><span class="chain-slot-bank">${TD3_GROUP(entry.bank)}-${TD3_SECTION(entry.bank)}</span>`;
+    slot.addEventListener('click', () => jumpToChainSlot(i));
+    slot.addEventListener('contextmenu', e => { e.preventDefault(); openChainCtx(i, e.clientX, e.clientY); });
+    el.appendChild(slot);
+  });
+
+  if (chain.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'chain-slot empty-slot';
+    empty.textContent = 'EMPTY';
+    empty.style.width = '60px';
+    el.appendChild(empty);
+  }
+
+  if (chain.length > MAX_DISPLAY) {
+    const more = document.createElement('div');
+    more.style.cssText = 'font-size:9px;color:var(--dim);display:flex;align-items:center;padding:0 4px;';
+    more.textContent = `+${chain.length - MAX_DISPLAY} more`;
+    el.appendChild(more);
+  }
+
+  // Update sidebar button label
+  const btn = document.getElementById('chainBankSelect');
+  if (btn) btn.textContent = `+ ADD ${TD3_GROUP(currentBank)}-${TD3_SECTION(currentBank)}`;
+}
+
+// Also render the chain preview inside modal
+function renderChainPreview() {
+  const el = document.getElementById('chainPreview');
+  if (!el) return;
+  el.innerHTML = '';
+  document.getElementById('chainLenLabel').textContent = chain.length;
+
+  chain.forEach((entry, i) => {
+    const hasNotes = patterns[entry.bank][entry.pattern].steps.some(s => s.active);
+    const slot = document.createElement('div');
+    slot.className = `chain-slot filled${!hasNotes ? ' empty-slot' : ''}`;
+    slot.style.cssText = 'width:36px;height:36px;';
+    slot.dataset.idx = i;
+    slot.title = `${TD3_LABEL(entry.bank, entry.pattern)}${hasNotes ? '' : ' (empty)'}`;
+    slot.innerHTML = `<span style="font-size:9px">${TD3_LABEL(entry.bank, entry.pattern)}</span>`;
+    slot.addEventListener('contextmenu', e => { e.preventDefault(); openChainCtx(i, e.clientX, e.clientY); });
+    el.appendChild(slot);
+  });
+
+  if (chain.length === 0) {
+    el.innerHTML = '<span style="font-size:10px;color:var(--dim);padding:4px">No patterns added yet.</span>';
+  }
+}
+
+// ── Add entire bank to chain ──
+function chainCurrentBank() {
+  for (let p = 0; p < 8; p++) {
+    chain.push({ bank: currentBank, pattern: p });
+  }
+  renderChainBar();
+  renderChainPreview();
+  showStatus(`GROUP ${TD3_GROUP(currentBank)}-${TD3_SECTION(currentBank)} ADDED TO CHAIN`);
+}
+
+function chainAddBank(bankIdx) {
+  for (let p = 0; p < 8; p++) {
+    chain.push({ bank: bankIdx, pattern: p });
+  }
+  renderChainBar();
+  renderChainPreview();
+  showStatus(`GROUP ${TD3_GROUP(bankIdx)}-${TD3_SECTION(bankIdx)} ADDED`);
+}
+
+function chainAddSingle() {
+  const b = parseInt(document.getElementById('chainAddBank').value);
+  const p = parseInt(document.getElementById('chainAddPat').value);
+  chain.push({ bank: b, pattern: p });
+  renderChainBar();
+  renderChainPreview();
+}
+
+// ── Playback ──
+function toggleChainPlay() {
+  if (chainPlaying) stopChain();
+  else playChain();
+}
+
+function playChain() {
+  if (chain.length === 0) { showStatus('CHAIN IS EMPTY', true); return; }
+  chainPlaying = true;
+  chainPos = 0;
+  chainPingDir = 1;
+  _repeatsDone = 0;
+  document.getElementById('chainPlayBtn').className = 'chain-btn active-play';
+  document.getElementById('chainPlayBtn').textContent = '⏸ PLAYING';
+  // Tell TD-3 to start playing (USB MIDI only)
+  if (midiOutput) {
+    midiOutput.send(new Uint8Array([MIDI_START]));
+    startMidiClock();
+  }
+  playChainStep();
+}
+
+function stopChain() {
+  chainPlaying = false;
+  chainPos = -1;
+  clearTimeout(chainTimer);
+  clearTimeout(chainBeatTimer);
+  stopMidiClock();
+  // Tell TD-3 to stop
+  if (midiOutput) midiOutput.send(new Uint8Array([MIDI_STOP]));
+  document.getElementById('chainPlayBtn').className = 'chain-btn play';
+  document.getElementById('chainPlayBtn').textContent = '▶ PLAY';
+  document.getElementById('chainBeatDot').classList.remove('on');
+  renderChainBar();
+}
+
+// ── MIDI Clock engine ──
+// Sends 24 PPQN clock ticks to sync TD-3 sequencer tempo
+let _clockInterval = null;
+
+function startMidiClock() {
+  stopMidiClock();
+  const bpm = Math.max(40, Math.min(300, parseInt(document.getElementById('chainBpm').value) || 130));
+  const msPerTick = 60000 / bpm / 24;
+  _clockInterval = setInterval(() => {
+    if (midiOutput && chainPlaying) midiOutput.send(new Uint8Array([MIDI_CLOCK]));
+  }, msPerTick);
+}
+
+function stopMidiClock() {
+  if (_clockInterval) { clearInterval(_clockInterval); _clockInterval = null; }
+}
+
+function playChainStep() {
+  if (!chainPlaying || chain.length === 0) return;
+  if (chainPos < 0 || chainPos >= chain.length) chainPos = 0;
+
+  const entry = chain[chainPos];
+
+  // Send pattern to TD-3
+  sendPatternSysex(entry.bank, entry.pattern);
+
+  // Jump editor view to this pattern
+  selectPattern(entry.bank, entry.pattern);
+
+  // Update bar UI
+  renderChainBar();
+
+  // Beat indicator pulse
+  startBeatPulse();
+
+  const barsPerPat = chainBarsPerPat();
+  const msPerBar   = chainMsPerBar();
+  const totalMs    = msPerBar * barsPerPat;
+
+  chainTimer = setTimeout(() => {
+    if (!chainPlaying) return;
+    advanceChain();
+    playChainStep();
+  }, totalMs);
+}
+
+let _repeatsDone = 0;
+
+function advanceChain() {
+  const mode = document.getElementById('chainMode').value;
+  const len = chain.length;
+  const repeats = chainRepeatCount();
+
+  if (mode === 'random') {
+    chainPos = Math.floor(Math.random() * len);
+  } else if (mode === 'pingpong') {
+    chainPos += chainPingDir;
+    if (chainPos >= len)    { chainPos = len - 2; chainPingDir = -1; }
+    if (chainPos < 0)       { chainPos = 1;       chainPingDir = 1; }
+    chainPos = Math.max(0, Math.min(len - 1, chainPos));
+  } else {
+    // sequential
+    const nextPos = chainPos + 1;
+    if (nextPos >= len) {
+      // End of chain
+      if (repeats === 0) {
+        // Infinite — loop
+        chainPos = 0;
+      } else {
+        _repeatsDone++;
+        if (_repeatsDone >= repeats) {
+          // Done
+          stopChain();
+          showStatus('CHAIN COMPLETE');
+          return;
+        }
+        chainPos = 0;
+      }
+    } else {
+      chainPos = nextPos;
+    }
+  }
+}
+
+function jumpToChainSlot(i) {
+  if (i < 0 || i >= chain.length) return;
+  chainPos = i;
+  if (chainPlaying) {
+    clearTimeout(chainTimer);
+    clearTimeout(chainBeatTimer);
+    playChainStep();
+  } else {
+    const entry = chain[i];
+    selectPattern(entry.bank, entry.pattern);
+    renderChainBar();
+  }
+}
+
+function stepChainBack() {
+  if (chain.length === 0) return;
+  const newPos = Math.max(0, (chainPos < 0 ? 0 : chainPos) - 1);
+  jumpToChainSlot(newPos);
+}
+
+function stepChainFwd() {
+  if (chain.length === 0) return;
+  const newPos = Math.min(chain.length - 1, (chainPos < 0 ? 0 : chainPos) + 1);
+  jumpToChainSlot(newPos);
+}
+
+function clearChain() {
+  stopChain();
+  chain = [];
+  renderChainBar();
+  renderChainPreview();
+  showStatus('CHAIN CLEARED');
+}
+
+function clearChainFromModal() {
+  clearChain();
+  renderChainPreview();
+}
+
+// ── Beat pulse indicator ──
+function startBeatPulse() {
+  clearTimeout(chainBeatTimer);
+  const dot = document.getElementById('chainBeatDot');
+  let beat = 0;
+  const barsPerPat = chainBarsPerPat();
+  const totalBeats = barsPerPat * 4;
+  const msPerBeat  = chainMsPerBeat();
+
+  function tick() {
+    dot.classList.toggle('on', beat % 2 === 0);
+    beat++;
+    if (beat < totalBeats && chainPlaying) {
+      chainBeatTimer = setTimeout(tick, msPerBeat);
+    }
+  }
+  tick();
+}
+
+// ── Chain Modal ──
+function openChainModal() {
+  // Build bank quick-add buttons
+  const btnsEl = document.getElementById('chainBankBtns');
+  btnsEl.innerHTML = '';
+  BANK_NAMES.forEach((name, i) => {
+    const b = document.createElement('button');
+    b.className = 'btn';
+    b.style.cssText = 'padding:5px 10px;font-size:10px;';
+    const hasData = patterns[i].some(p => p.steps.some(s => s.active));
+    b.textContent = `+ BANK ${name}${hasData ? ' ●' : ''}`;
+    if (hasData) b.style.color = 'var(--acid2)';
+    b.onclick = () => { chainAddBank(i); };
+    btnsEl.appendChild(b);
+  });
+
+  renderChainPreview();
+  document.getElementById('chainOverlay').classList.add('show');
+}
+
+function closeChainModal() {
+  document.getElementById('chainOverlay').classList.remove('show');
+  renderChainBar();
+}
+
+function startChainIfReady() {
+  if (chain.length > 0) playChain();
+}
+
+// ── Chain slot context menu ──
+function openChainCtx(slotIdx, x, y) {
+  chainCtxSlot = slotIdx;
+  const menu = document.getElementById('chainCtxMenu');
+  menu.style.left = x + 'px';
+  menu.style.top  = y + 'px';
+  menu.classList.add('show');
+  document.addEventListener('mousedown', closeChainCtxOutside);
+}
+
+function closeChainCtxOutside(e) {
+  if (!document.getElementById('chainCtxMenu').contains(e.target)) {
+    closeChainCtx();
+    document.removeEventListener('mousedown', closeChainCtxOutside);
+  }
+}
+
+function closeChainCtx() { document.getElementById('chainCtxMenu').classList.remove('show'); }
+
+function chainCtxRemove() {
+  if (chainCtxSlot < 0 || chainCtxSlot >= chain.length) return;
+  chain.splice(chainCtxSlot, 1);
+  if (chainPos >= chain.length) chainPos = chain.length - 1;
+  renderChainBar();
+  renderChainPreview();
+  closeChainCtx();
+}
+
+function chainCtxMoveLeft() {
+  const i = chainCtxSlot;
+  if (i <= 0 || i >= chain.length) return;
+  [chain[i-1], chain[i]] = [chain[i], chain[i-1]];
+  renderChainBar();
+  renderChainPreview();
+  closeChainCtx();
+}
+
+function chainCtxMoveRight() {
+  const i = chainCtxSlot;
+  if (i < 0 || i >= chain.length - 1) return;
+  [chain[i+1], chain[i]] = [chain[i], chain[i+1]];
+  renderChainBar();
+  renderChainPreview();
+  closeChainCtx();
+}
+
+// ================================================================
+// INIT TOOL STATE
+// ================================================================
+
+
+// ================================================================
+// TB-303 EMULATOR — Web Audio API
+// Sawtooth/Square oscillator → resonant VCF → VCA → distortion
+// Accent: boosts filter cutoff + volume
+// Slide: portamento between notes
+// Faithful 303 VCF envelope shape (fast attack, exponential decay)
+// ================================================================
+
+const SYNTH = (() => {
+  let ctx = null;
+  let masterGain, distortion, masterOut;
+  let osc = null, oscGain = null;
+  let filter = null;
+  let envGain = null;
+  let currentFreq = 0;
+  let slideActive = false;
+  let noteTimeout = null;
+  let stepTimeout = null;
+  let isPlaying = false;
+  let stepIndex = 0;
+  let waveform = 'sawtooth';
+
+  // Synth params
+  let params = {
+    cutoff: 800,      // Hz
+    resonance: 15,    // Q
+    envMod: 0.6,      // filter envelope amount (0-1)
+    decay: 0.4,       // filter env decay seconds
+    distAmt: 0,       // distortion amount (0-1)
+    volume: 0.7,
+    waveform: 'sawtooth',
+    tuning: 0,        // semitone offset
+  };
+
+  function init() {
+    if (ctx) return;
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+
+    // Master chain: envGain → filter → distortion → masterGain → out
+    masterGain = ctx.createGain();
+    masterGain.gain.value = params.volume;
+
+    distortion = ctx.createWaveShaper();
+    setDistortion(params.distAmt);
+
+    filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = params.cutoff;
+    filter.Q.value = params.resonance;
+
+    envGain = ctx.createGain();
+    envGain.gain.value = 0;
+
+    envGain.connect(filter);
+    filter.connect(distortion);
+    distortion.connect(masterGain);
+    masterGain.connect(ctx.destination);
+  }
+
+  function setDistortion(amount) {
+    if (!distortion) return;
+    const k = amount * 400;
+    const n = 256;
+    const curve = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const x = (i * 2) / n - 1;
+      curve[i] = ((Math.PI + k) * x) / (Math.PI + k * Math.abs(x));
+    }
+    distortion.curve = curve;
+    distortion.oversample = '4x';
+  }
+
+  function midiToHz(note) {
+    return 440 * Math.pow(2, (note + (params.tuning || 0) - 69) / 12);
+  }
+
+  function noteOn(midiNote, accent, slide, gateTime) {
+    if (!ctx) init();
+    if (ctx.state === 'suspended') ctx.resume();
+
+    const now = ctx.currentTime;
+    const freq = midiToHz(midiNote);
+    const isSlide = slide && currentFreq > 0;
+    const accentBoost = accent ? 1.5 : 1.0;
+    const envModHz = params.cutoff * (1 + params.envMod * (accent ? 6 : 3));
+
+    // Kill previous osc cleanly
+    if (osc) {
+      try { osc.stop(now + 0.01); } catch(e) {}
+      osc = null;
+    }
+
+    // Create oscillator
+    osc = ctx.createOscillator();
+    osc.type = params.waveform;
+    oscGain = ctx.createGain();
+    oscGain.gain.value = 1.0;
+    osc.connect(oscGain);
+    oscGain.connect(envGain);
+
+    if (isSlide) {
+      // Portamento: glide from current freq
+      osc.frequency.setValueAtTime(currentFreq, now);
+      osc.frequency.linearRampToValueAtTime(freq, now + 0.06);
+    } else {
+      osc.frequency.setValueAtTime(freq, now);
+    }
+
+    currentFreq = freq;
+    osc.start(now);
+
+    // VCA envelope
+    envGain.gain.cancelScheduledValues(now);
+    if (!isSlide) {
+      envGain.gain.setValueAtTime(0, now);
+      envGain.gain.linearRampToValueAtTime(accentBoost, now + 0.002);
+    } else {
+      envGain.gain.setValueAtTime(envGain.gain.value, now);
+      envGain.gain.linearRampToValueAtTime(accentBoost, now + 0.005);
+    }
+    // Gate off: ramp down just before next step
+    envGain.gain.setValueAtTime(accentBoost, now + gateTime * 0.85);
+    envGain.gain.linearRampToValueAtTime(0, now + gateTime * 0.95);
+
+    // VCF envelope: fast attack, exponential decay (303 characteristic)
+    filter.frequency.cancelScheduledValues(now);
+    filter.Q.value = params.resonance * (accent ? 1.3 : 1.0);
+    if (!isSlide) {
+      filter.frequency.setValueAtTime(params.cutoff * 0.3, now);
+    } else {
+      filter.frequency.setValueAtTime(filter.frequency.value, now);
+    }
+    // Snap to peak
+    filter.frequency.linearRampToValueAtTime(envModHz, now + 0.003);
+    // Exponential decay back to base cutoff
+    filter.frequency.setTargetAtTime(params.cutoff, now + 0.003, params.decay * 0.5);
+
+    // Stop osc after gate
+    if (noteTimeout) clearTimeout(noteTimeout);
+    noteTimeout = setTimeout(() => {
+      if (osc) { try { osc.stop(); } catch(e) {} osc = null; }
+      currentFreq = 0;
+    }, (gateTime + 0.1) * 1000);
+  }
+
+  function noteOff() {
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    if (osc) {
+      envGain.gain.cancelScheduledValues(now);
+      envGain.gain.setValueAtTime(envGain.gain.value, now);
+      envGain.gain.linearRampToValueAtTime(0, now + 0.02);
+    }
+  }
+
+  // ── Sequencer ──
+  function startSequencer(patSteps, bpm, onStep) {
+    if (!ctx) init();
+    if (ctx.state === 'suspended') ctx.resume();
+    stopSequencer();
+    isPlaying = true;
+    stepIndex = 0;
+
+    const stepMs = (60 / bpm / 4) * 1000; // 16th note = one slot
+
+    function tick() {
+      if (!isPlaying) return;
+
+      const step = patSteps[stepIndex];
+
+      if (step && step.active) {
+        // Look ahead: find next active step to check if it has slide (affects gate length)
+        let nextIdx = (stepIndex + 1) % 16;
+        let lookahead = 0;
+        while (!patSteps[nextIdx]?.active && lookahead < 16) {
+          nextIdx = (nextIdx + 1) % 16;
+          lookahead++;
+        }
+        // Count how many empty slots before next active note (for gate extension)
+        const slotsToNext = ((nextIdx - stepIndex + 16) % 16) || 16;
+        const gateTime = (stepMs * Math.min(slotsToNext, 2) * 0.9) / 1000;
+
+        noteOn(step.note, step.accent, step.slide, gateTime);
+        if (onStep) onStep(stepIndex, step);
+      } else {
+        // Rest step — silence (noteOff already handled by envelope in previous noteOn)
+        if (onStep) onStep(stepIndex, null);
+      }
+
+      stepIndex = (stepIndex + 1) % 16;
+      stepTimeout = setTimeout(tick, stepMs);
+    }
+
+    tick();
+  }
+
+  function stopSequencer() {
+    isPlaying = false;
+    if (stepTimeout) { clearTimeout(stepTimeout); stepTimeout = null; }
+    if (noteTimeout) { clearTimeout(noteTimeout); noteTimeout = null; }
+    if (osc) { try { osc.stop(); } catch(e) {} osc = null; }
+    if (ctx) {
+      const now = ctx.currentTime;
+      envGain?.gain.cancelScheduledValues(now);
+      envGain?.gain.linearRampToValueAtTime(0, now + 0.02);
+    }
+    currentFreq = 0;
+    stepIndex = 0;
+  }
+
+  function setParam(key, value) {
+    params[key] = value;
+    if (!ctx) return;
+    if (key === 'cutoff')    filter.frequency.value = value;
+    if (key === 'resonance') filter.Q.value = value;
+    if (key === 'volume')    masterGain.gain.value = value;
+    if (key === 'distAmt')   setDistortion(value);
+    if (key === 'waveform' && osc) osc.type = value;
+  }
+
+  function getIsPlaying() { return isPlaying; }
+  function getStepIndex()  { return (stepIndex - 1 + 16) % 16; }
+
+  return { init, noteOn, noteOff, startSequencer, stopSequencer, setParam, getIsPlaying, getStepIndex };
+})();
+
+
+
+// ── Synth UI helpers ──
+let synthStepHighlight = -1;
+
+function synthTogglePlay() {
+  const pat = getCurrentPattern();
+  if (SYNTH.getIsPlaying()) {
+    SYNTH.stopSequencer();
+    document.getElementById('synthPlayBtn').textContent = '▶ PLAY';
+    document.getElementById('synthPlayBtn').style.borderColor = 'var(--acid1)';
+    synthClearLeds();
+  } else {
+    SYNTH.init();
+    const bpm = parseInt(document.getElementById('synthBpm').value);
+    SYNTH.startSequencer(pat.steps, bpm, (stepIdx, step) => {
+      synthHighlightStep(stepIdx, step !== null);
+    });
+    document.getElementById('synthPlayBtn').textContent = '■ STOP';
+    document.getElementById('synthPlayBtn').style.borderColor = '#ff4444';
+    document.getElementById('synthPlayBtn').style.color = '#ff4444';
+  }
+}
+
+function synthPreviewNote() {
+  SYNTH.init();
+  const pat = getCurrentPattern();
+  // Find first active step
+  const step = pat.steps.find(s => s.active);
+  if (step) SYNTH.noteOn(step.note, step.accent, false, 0.3);
+}
+
+function synthHighlightStep(idx, isActive) {
+  const leds = document.getElementById('synthStepLeds');
+  if (!leds) return;
+  Array.from(leds.children).forEach((led, i) => {
+    if (i === idx) {
+      led.style.background = isActive ? 'var(--acid1)' : 'var(--dim)';
+      led.style.boxShadow  = isActive ? '0 0 6px var(--acid1)' : 'none';
+    } else {
+      led.style.background = 'var(--bg3)';
+      led.style.boxShadow  = 'none';
+    }
+  });
+}
+
+function synthClearLeds() {
+  const leds = document.getElementById('synthStepLeds');
+  if (!leds) return;
+  Array.from(leds.children).forEach(led => {
+    led.style.background = 'var(--bg3)';
+    led.style.boxShadow = 'none';
+  });
+}
+
+function buildSynthLeds() {
+  const container = document.getElementById('synthStepLeds');
+  if (!container) return;
+  container.innerHTML = '';
+  for (let i = 0; i < 16; i++) {
+    const led = document.createElement('div');
+    led.style.cssText = 'flex:1;height:6px;border-radius:2px;background:var(--bg3);transition:background 0.05s,box-shadow 0.05s;';
+    container.appendChild(led);
+  }
+}
+
+// Stop synth when switching patterns
+function selectPattern(b, p) {
+  console.log('[selectPattern wrapper] called b=' + b + ' p=' + p);
+  if (SYNTH.getIsPlaying()) {
+    SYNTH.stopSequencer();
+    const btn = document.getElementById('synthPlayBtn');
+    if (btn) { btn.textContent = '▶ PLAY'; btn.style.borderColor = 'var(--acid1)'; btn.style.color = 'var(--acid1)'; }
+    synthClearLeds();
+  }
+  _selectPatternCore(b, p);
+}
+
+// Also hook previewNote to use synth when no MIDI output
+function previewNote(n) {
+  if (midiOutput) {
+    midiOutput.send([0x90, n, 100]);
+    setTimeout(() => midiOutput.send([0x80, n, 0]), 200);
+  } else {
+    SYNTH.init();
+    SYNTH.noteOn(n, false, false, 0.25);
+  }
+}
+
+
+setTool('pencil');
+buildSynthLeds();
+</script>
+</body>
+</html>
